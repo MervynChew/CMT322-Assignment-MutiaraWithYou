@@ -1,0 +1,106 @@
+# MutiaraWithYou: requirements, current status and marks
+
+Sources: Part A report (Group 11), Part B demo rubric 2026/2027, and the code at commit `54c4602` (15 Nov 2026).
+Claude: read this before planning a feature. Update the Status column when a feature is really working.
+
+Status words: **Screen only** = the page exists but data is fake or stays in the browser. **Missing** = not built. **Done** = works with the real database on the live site.
+
+## People who use the app
+
+| Role in code | Who | Can do |
+| --- | --- | --- |
+| `guest` | Anyone not logged in | View and search announcements, roadblocks and the map |
+| `public` | Registered citizen | Guest actions, plus route check, reports, area subscriptions, notifications, profile |
+| `admin` | MRT Corp project team | Manage announcements and roadblocks, review reports, view the dashboard |
+
+## Functional requirements
+
+| ID | Requirement | Status |
+| --- | --- | --- |
+| FR-01 | Admin publishes announcements | Screen only |
+| FR-02 | Admin edits details, dates and priority | Screen only |
+| FR-03 | Admin deletes, after a confirmation prompt | Screen only |
+| FR-04 | Admin views reports and changes their status | Screen only |
+| FR-05 | Admin stars reports that need follow-up | Screen only |
+| FR-06 | Show roadblocks and announcements | Screen only |
+| FR-07 | Filter by timeline (all, active, upcoming) and transport (car, motorcycle, pedestrian) | Screen only |
+| FR-08 | Button from a roadblock post to its place on the map | Screen only |
+| FR-09 | Map shows closures plotted by the admin | Screen only |
+| FR-10 | Search any address and see if it is in a closure | Screen only: searches a fixed list of places |
+| FR-11 | Check a route for closures and suggest another route | Screen only: routes are drawn curves, not real roads |
+| FR-12 | Admin draws closures on the map | Screen only: snaps to real roads through a public OSRM server, but is not saved |
+| FR-13 | Register and verify the account | Screen only: no email check |
+| FR-14 | User updates profile and security settings | Screen only |
+| FR-15 | Subscribe to areas and get notifications | Screen only: nothing is sent |
+| FR-16 | Citizen submits a report with optional photos | Screen only: photos are not uploaded |
+
+UC-22 also lets a citizen update their own report. UC-06 is the admin analytics dashboard.
+
+## Quality requirements
+
+| ID | Target |
+| --- | --- |
+| NFR-01 | Roadblock list loads within 3 seconds |
+| NFR-02 | Map closures appear within 5 seconds; pan and zoom respond within 1 second |
+| NFR-03 | Search and filter results within 2 seconds |
+| NFR-04 | Simple and easy to use |
+| NFR-05 | 99% uptime |
+| NFR-06 | Announcements still work if the map service fails; show a notice within 3 seconds |
+| NFR-07 | Passwords and login tokens handled securely |
+| NFR-08 | Only admins can publish, edit, delete, plot closures and view all reports |
+| NFR-09 | Ask permission before using location for the 2 km alerts |
+| NFR-10 | Use location only for alerts; never share it |
+
+## Data (from the class diagram, matched to the code)
+
+| Table | Holds | Main links |
+| --- | --- | --- |
+| `profiles` | Name, phone, role, notification choices | One per Supabase Auth user. Email and password stay in Supabase Auth. |
+| `areas` | Area names and centre points | |
+| `area_subscriptions` | Which user follows which area | profile, area |
+| `announcements` | Title, body, dates, priority, PDF | created by an admin |
+| `roadblocks` | Road, dates, daily hours, status, blocked transport, point, blocked radius | area, created by an admin |
+| `roadblock_segments` | Closed road lines drawn by the admin | roadblock |
+| `reports` | Category, viewed, starred | citizen, roadblock |
+| `report_entries` | First report text and later updates | report |
+| `report_images` | Photo path in Storage | report entry |
+| `report_logs` | Which admin viewed or starred it, and when | report, admin |
+| `notifications` | Message, read or unread | citizen, announcement or roadblock |
+
+The class diagram makes Roadblock a child of Announcement and links reports to an announcement. The code keeps two separate lists and links reports to a roadblock. We follow the code.
+
+Past roadblocks are kept, not deleted, so an admin can restore them.
+
+## Demo rubric (50 marks, 8% of the course, 10 minutes)
+
+| Criterion (10 marks each) | What the top band needs | Today |
+| --- | --- | --- |
+| 1. Hosting | Live public site, HTTPS, works on phones, no runtime errors | No live link found in the repository |
+| 2. Sessions | Works for all roles, secure cookies or signed tokens, timeout after inactivity, proper logout | Fake: any password works, role is saved in the browser |
+| 3. Security | At least 3 measures shown working, HTTPS enforced | Checks run only in the browser |
+| 4. Presentation | Clear walkthrough, all members explain the code | Prepare |
+| 5. Time | Everything shown within 10 minutes | Prepare |
+
+The demo must also show live database persistence: save something, refresh, and it is still there.
+
+## Rubric modules that do not match our topic
+
+The rubric is written for an event management app. **Ask the lecturer before building anything new for this table.**
+
+| Rubric asks for | Closest thing we have | Gap |
+| --- | --- | --- |
+| Dynamic event portal | Roadblock and announcement portal | None, if the lecturer accepts the mapping |
+| Registration and QR e-pass check-in | Account registration and area subscription | No QR code or check-in |
+| Committee task management | Admin report review and follow-up star | No assigning of tasks to staff |
+| Exportable analytics | Admin dashboard, and report export to PDF | Dashboard numbers are partly fake and cannot be exported |
+| Reviewers / Sponsors role | Part A lists state government and ministry as viewers of reports | No such login role |
+
+## Things on screen that are not true yet
+
+- "Two-factor authentication: Enabled" on the admin profile is fixed text.
+- Subscriber numbers on the dashboard come from `SUBSCRIBER_COUNTS` in the mock data.
+- "Forgot password" shows a success message but sends nothing.
+- Email, WhatsApp and SMS switches do not send anything.
+- Demo account buttons fill in the password `Demo@2026`. It is visible in this public repository, so never use it for a real account.
+
+Make each one real, or remove it before the demo.
