@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "outputStyle": "Explanatory",
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true,
+    "supabase@claude-plugins-official": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(bun run lint)",
+      "Bash(bunx next typegen)",
+      "Bash(bunx tsc --noEmit)",
+      "Bash(bun test)",
+      "Bash(bun test *)"
+    ],
+    "ask": [
+      "Bash(git push *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)"
+    ]
+  }
+}

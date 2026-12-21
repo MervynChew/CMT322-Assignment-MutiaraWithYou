@@ -40,5 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Claude markdown
-CLAUDE.md
+# Claude setup
+!.env.example
+.claude/settings.local.json
+CLAUDE.local.md
