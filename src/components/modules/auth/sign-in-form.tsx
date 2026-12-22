@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowRight, LoaderCircle } from "lucide-react";
+import { ArrowRight, Clock, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +23,8 @@ export function SignInForm() {
   const [busy, setBusy] = useState(false);
   const next = params.get("next");
   const wantsAdmin = next?.startsWith("/admin");
+  // src/lib/supabase/proxy.ts sends people here with ?reason=idle after they rested too long.
+  const wasIdle = params.get("reason") === "idle";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -51,6 +53,13 @@ export function SignInForm() {
       <p className="mt-1 text-sm text-slate-500">
         {wantsAdmin ? "Use your Mutiara Line operations account." : "Sign in to file reports and manage your area alerts."}
       </p>
+
+      {wasIdle && (
+        <p role="status" className="mt-4 flex items-start gap-2 rounded-xl bg-blue-50 text-sm text-blue-800">
+          <Clock className="mt-2.5 ml-3 size-4 shrink-0" />
+          <span className="py-2 pr-3">For your safety, we signed you out after a period without activity. Please sign in again.</span>
+        </p>
+      )}
 
       <form onSubmit={submit} noValidate className="mt-6 space-y-4">
         <div className="grid gap-1.5">

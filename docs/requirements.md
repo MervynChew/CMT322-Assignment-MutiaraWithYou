@@ -76,8 +76,8 @@ Past roadblocks are kept, not deleted, so an admin can restore them.
 | Criterion (10 marks each) | What the top band needs | Today |
 | --- | --- | --- |
 | 1. Hosting | Live public site, HTTPS, works on phones, no runtime errors | No live link found in the repository |
-| 2. Sessions | Works for all roles, secure cookies or signed tokens, timeout after inactivity, proper logout | Partly real: sign-up, sign-in and sign-out work for citizens and admins; login cookies are HttpOnly and SameSite=Lax (Secure on HTTPS); the role is read from the database on the server. Missing: 30-minute inactivity timeout, admin 2FA |
-| 3. Security | At least 3 measures shown working, HTTPS enforced | Checks run only in the browser |
+| 2. Sessions | Works for all roles, secure cookies or signed tokens, timeout after inactivity, proper logout | Partly real: sign-up, sign-in and sign-out work for citizens and admins; login cookies are HttpOnly and SameSite=Lax (Secure on HTTPS); the role is read from the database on the server; admin pages ask Supabase Auth on every load, so a login cookie copied before sign-out stops working; after 30 minutes without a click, tap, key press or page load, the next request ends the session in Supabase, deletes the cookies and shows sign-in with a message (a signed HttpOnly "last active" cookie, checked in `src/proxy.ts` and again where page data is read, so addresses the proxy skips cannot show an idle person's details; `SESSION_IDLE_MINUTES` can shorten it for the demo). Missing: admin 2FA |
+| 3. Security | At least 3 measures shown working, HTTPS enforced | Partly: login forms are checked on the server with Zod, `profiles` has Row Level Security, login cookies are HttpOnly, and every admin page checks the admin on the server. Other forms are still checked only in the browser; no HTTPS until we host the site |
 | 4. Presentation | Clear walkthrough, all members explain the code | Prepare |
 | 5. Time | Everything shown within 10 minutes | Prepare |
 

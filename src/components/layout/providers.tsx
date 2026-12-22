@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { useStore } from "@/store/useStore";
+import { ActivityPing } from "./activity-ping";
 
 /**
  * Once on the client: restore the screen settings saved in this browser, then shift
@@ -28,6 +29,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <TooltipProvider delayDuration={200}>
       <ClientBootstrap />
+      <ActivityPing />
       {children}
       <Toaster theme="light" position="bottom-center" richColors />
     </TooltipProvider>

@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
+import { AdminOnly } from "@/components/modules/gov/admin-only";
 import { AnnouncementsManager } from "@/components/modules/gov/announcements-manager";
 
-// Gated on the client-side admin role (see admin/layout.tsx), so skip instant-navigation validation.
+// <AdminOnly> checks the admin on the server (it reads cookies), so skip instant-navigation validation.
 export const instant = false;
 
 export const metadata: Metadata = { title: "Announcements" };
 
 export default function AdminAnnouncementsPage() {
-  return <AnnouncementsManager />;
+  return (
+    <AdminOnly>
+      <AnnouncementsManager />
+    </AdminOnly>
+  );
 }
