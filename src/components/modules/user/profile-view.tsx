@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -36,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AuthGate } from "@/components/shared/auth-gate";
+import { useSignOut } from "@/components/modules/auth/use-sign-out";
 import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/mock-data";
 import { relativeTime } from "@/lib/time";
@@ -448,9 +448,8 @@ function EditDialog({ field, user, onClose }: { field: EditKey | null; user: Use
 /* ---------- Page ---------- */
 
 function ProfileContent() {
-  const router = useRouter();
   const user = useCurrentUser();
-  const signOut = useStore((s) => s.signOut);
+  const signOut = useSignOut();
   const [editing, setEditing] = useState<EditKey | null>(null);
 
   return (
@@ -474,11 +473,7 @@ function ProfileContent() {
               tone="rose"
               title="Sign out"
               subtitle="You can sign back in at any time"
-              onClick={() => {
-                signOut();
-                router.push("/");
-                toast("Signed out", { description: "See you again soon." });
-              }}
+              onClick={() => signOut("Signed out", "See you again soon.")}
             />
           </Group>
         </div>

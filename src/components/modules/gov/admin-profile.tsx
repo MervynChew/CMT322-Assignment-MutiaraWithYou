@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -23,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useSignOut } from "@/components/modules/auth/use-sign-out";
 import { cn } from "@/lib/utils";
 import { useCurrentUser, useStore } from "@/store/useStore";
 import { AdminPageHeader, Panel } from "./admin-shell";
@@ -35,12 +35,11 @@ const PERMISSIONS = [
 ];
 
 export function AdminProfile() {
-  const router = useRouter();
   const user = useCurrentUser();
   const activity = useStore((s) => s.activity);
   const updateUser = useStore((s) => s.updateUser);
   const setNotification = useStore((s) => s.setNotification);
-  const signOut = useStore((s) => s.signOut);
+  const signOut = useSignOut();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ name: user.name, email: user.email, phone: user.phone });
 
@@ -114,7 +113,8 @@ export function AdminProfile() {
             <ul className="space-y-3 text-sm">
               <li className="flex items-center justify-between">
                 <span className="text-slate-600">Two-factor authentication</span>
-                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Enabled</span>
+                {/* Honest until 2FA is built (a later task): never show a made-up status. */}
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">Not set up yet</span>
               </li>
               <li className="flex items-center justify-between">
                 <span className="text-slate-600">Session</span>
@@ -124,11 +124,7 @@ export function AdminProfile() {
             <Button
               variant="destructive"
               className="mt-4 w-full rounded-full"
-              onClick={() => {
-                signOut();
-                router.push("/");
-                toast("Signed out of the operations console");
-              }}
+              onClick={() => signOut("Signed out of the operations console")}
             >
               <LogOut /> Sign out of console
             </Button>

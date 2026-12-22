@@ -28,52 +28,59 @@ function ConsoleBackdrop() {
   );
 }
 
-/** Admin-only frame. Other roles see a restricted screen with a way to sign in. */
-export function AdminShell({ children }: { children: React.ReactNode }) {
-  const role = useStore((s) => s.role);
-  const ready = useStore((s) => s.sessionReady);
+/** Spinner shown while the server checks who you are, or while the screen state loads. */
+export function ConsoleLoading() {
+  return (
+    <main className="relative isolate flex min-h-dvh items-center justify-center">
+      <ConsoleBackdrop />
+      <LoaderCircle className="size-6 animate-spin text-blue-700" aria-label="Loading console" />
+    </main>
+  );
+}
+
+/**
+ * What guests and citizens see at /admin. The server chose to send this screen
+ * (see app/admin/layout.tsx), so the admin pages never reach their browser at all.
+ */
+export function AdminRestricted({ citizen }: { citizen: boolean }) {
   const pathname = usePathname();
-
-  if (!ready) {
-    return (
-      <main className="relative isolate flex min-h-dvh items-center justify-center">
-        <ConsoleBackdrop />
-        <LoaderCircle className="size-6 animate-spin text-blue-700" aria-label="Loading console" />
-      </main>
-    );
-  }
-
-  if (role !== "admin") {
-    const citizen = role === "public";
-    return (
-      <main className="relative isolate flex min-h-dvh items-center justify-center px-4 pt-20 pb-24">
-        <ConsoleBackdrop />
-        <div className="animate-rise-in w-full max-w-md rounded-[2rem] bg-white p-8 text-center shadow-2xl shadow-blue-900/15 ring-1 ring-slate-200/70">
-          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-8 ring-rose-50/60">
-            <ShieldAlert className="size-7" />
-          </div>
-          <h1 className="mt-5 text-xl font-semibold">Restricted area</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            {citizen
-              ? "Your citizen account can't open the operations console. Sign in with an administrator account to continue."
-              : "The operations console is only available to Mutiara Line administrators."}
-          </p>
-          <div className="mt-6 flex flex-col gap-2">
-            <Button asChild size="lg" className="h-11 rounded-full bg-blue-700 text-base hover:bg-blue-800">
-              <Link href={`/sign-in?next=${encodeURIComponent(pathname)}`}>
-                <LogIn /> Sign in as administrator
-              </Link>
-            </Button>
-            <Button asChild size="lg" variant="ghost" className="h-11 rounded-full text-slate-600">
-              <Link href="/">
-                <ArrowLeft /> Back to public site
-              </Link>
-            </Button>
-          </div>
+  return (
+    <main className="relative isolate flex min-h-dvh items-center justify-center px-4 pt-20 pb-24">
+      <ConsoleBackdrop />
+      <div className="animate-rise-in w-full max-w-md rounded-[2rem] bg-white p-8 text-center shadow-2xl shadow-blue-900/15 ring-1 ring-slate-200/70">
+        <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-8 ring-rose-50/60">
+          <ShieldAlert className="size-7" />
         </div>
-      </main>
-    );
-  }
+        <h1 className="mt-5 text-xl font-semibold">Restricted area</h1>
+        <p className="mt-2 text-sm text-slate-500">
+          {citizen
+            ? "Your citizen account can't open the operations console. Sign in with an administrator account to continue."
+            : "The operations console is only available to Mutiara Line administrators."}
+        </p>
+        <div className="mt-6 flex flex-col gap-2">
+          <Button asChild size="lg" className="h-11 rounded-full bg-blue-700 text-base hover:bg-blue-800">
+            <Link href={`/sign-in?next=${encodeURIComponent(pathname)}`}>
+              <LogIn /> Sign in as administrator
+            </Link>
+          </Button>
+          <Button asChild size="lg" variant="ghost" className="h-11 rounded-full text-slate-600">
+            <Link href="/">
+              <ArrowLeft /> Back to public site
+            </Link>
+          </Button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/**
+ * The console frame. The server has already checked that you are an admin before it sends this.
+ * It waits only until the screen state knows who you are, because the pages read your name from it.
+ */
+export function AdminShell({ children }: { children: React.ReactNode }) {
+  const ready = useStore((s) => s.sessionReady);
+  if (!ready) return <ConsoleLoading />;
 
   return (
     <div className="relative isolate min-h-dvh">

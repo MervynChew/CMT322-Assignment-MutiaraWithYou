@@ -1,5 +1,13 @@
 export type Role = "guest" | "public" | "admin";
 
+/**
+ * Who is looking at the page, as our server checked it from the login cookie.
+ * The browser keeps a copy only to draw the right screens; the server never trusts that copy.
+ */
+export type Viewer =
+  | { role: "guest" }
+  | { role: "public" | "admin"; id: string; name: string; email: string; phone: string };
+
 export type LatLng = { lat: number; lng: number };
 
 export type Area = LatLng & {

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Check, Eye, EyeOff, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+// The same rules the server checks, so the checklist and the server always agree.
+import { PASSWORD_RULES, passwordScore } from "@/lib/validation/auth";
 
 export const authInput =
   "h-11 rounded-xl border-slate-200 bg-slate-50/60 px-3.5 text-[15px] transition-[background-color,border-color,box-shadow] focus-visible:border-blue-500 focus-visible:bg-white focus-visible:ring-blue-500/20";
@@ -28,17 +30,6 @@ export function PasswordInput({ className, ...props }: Omit<React.ComponentProps
     </div>
   );
 }
-
-export const PASSWORD_RULES: { id: string; label: string; test: (p: string) => boolean }[] = [
-  { id: "length", label: "At least 8 characters", test: (p) => p.length >= 8 },
-  { id: "upper", label: "One uppercase letter (A–Z)", test: (p) => /[A-Z]/.test(p) },
-  { id: "lower", label: "One lowercase letter (a–z)", test: (p) => /[a-z]/.test(p) },
-  { id: "number", label: "One number (0–9)", test: (p) => /\d/.test(p) },
-  { id: "symbol", label: "One symbol (e.g. ! @ # $)", test: (p) => /[^A-Za-z0-9\s]/.test(p) },
-];
-
-export const passwordScore = (p: string) => PASSWORD_RULES.filter((r) => r.test(p)).length;
-export const passwordValid = (p: string) => passwordScore(p) === PASSWORD_RULES.length;
 
 const STRENGTH = [
   { label: "Too weak", bar: "bg-rose-500", text: "text-rose-600" },

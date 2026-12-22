@@ -29,7 +29,7 @@ Status words: **Screen only** = the page exists but data is fake or stays in the
 | FR-10 | Search any address and see if it is in a closure | Screen only: searches a fixed list of places |
 | FR-11 | Check a route for closures and suggest another route | Screen only: routes are drawn curves, not real roads |
 | FR-12 | Admin draws closures on the map | Screen only: snaps to real roads through a public OSRM server, but is not saved |
-| FR-13 | Register and verify the account | Screen only: no email check |
+| FR-13 | Register and verify the account | Register: real (Supabase Auth, profile saved in the database). Verify: not yet. "Confirm email" is off in Supabase while we build; turn it on, with our own email sender, before the demo |
 | FR-14 | User updates profile and security settings | Screen only |
 | FR-15 | Subscribe to areas and get notifications | Screen only: nothing is sent |
 | FR-16 | Citizen submits a report with optional photos | Screen only: photos are not uploaded |
@@ -76,7 +76,7 @@ Past roadblocks are kept, not deleted, so an admin can restore them.
 | Criterion (10 marks each) | What the top band needs | Today |
 | --- | --- | --- |
 | 1. Hosting | Live public site, HTTPS, works on phones, no runtime errors | No live link found in the repository |
-| 2. Sessions | Works for all roles, secure cookies or signed tokens, timeout after inactivity, proper logout | Fake: any password works, role is saved in the browser |
+| 2. Sessions | Works for all roles, secure cookies or signed tokens, timeout after inactivity, proper logout | Partly real: sign-up, sign-in and sign-out work for citizens and admins; login cookies are HttpOnly and SameSite=Lax (Secure on HTTPS); the role is read from the database on the server. Missing: 30-minute inactivity timeout, admin 2FA |
 | 3. Security | At least 3 measures shown working, HTTPS enforced | Checks run only in the browser |
 | 4. Presentation | Clear walkthrough, all members explain the code | Prepare |
 | 5. Time | Everything shown within 10 minutes | Prepare |
@@ -97,10 +97,10 @@ The rubric is written for an event management app. **Ask the lecturer before bui
 
 ## Things on screen that are not true yet
 
-- "Two-factor authentication: Enabled" on the admin profile is fixed text.
 - Subscriber numbers on the dashboard come from `SUBSCRIBER_COUNTS` in the mock data.
-- "Forgot password" shows a success message but sends nothing.
 - Email, WhatsApp and SMS switches do not send anything.
-- Demo account buttons fill in the password `Demo@2026`. It is visible in this public repository, so never use it for a real account.
+- The admin profile shows a fixed staff ID (`MLO-0042`), and its activity counts come from the mock data.
+
+Fixed during the login work (Dec 2026): the admin profile now says 2FA is "Not set up yet", "Forgot password" says it is coming soon instead of pretending to send an email, and the demo account buttons with the password `Demo@2026` are removed.
 
 Make each one real, or remove it before the demo.

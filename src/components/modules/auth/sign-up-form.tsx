@@ -8,10 +8,12 @@ import { LoaderCircle, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { signUp } from "@/lib/actions/auth";
+import { destinationFor } from "@/lib/auth/redirect";
 import { cn } from "@/lib/utils";
-import { useStore } from "@/store/useStore";
-import { authInput, PasswordChecklist, PasswordInput, passwordValid, RuleItem } from "./password-fields";
-import { destinationFor, wait } from "./sign-in-form";
+import { fieldErrors, signUpSchema } from "@/lib/validation/auth";
+import { FormAlert } from "./form-alert";
+import { authInput, PasswordChecklist, PasswordInput, RuleItem } from "./password-fields";
 
 type Errors = Partial<Record<"name" | "email" | "phone" | "password" | "confirm", string>>;
 
@@ -26,9 +28,9 @@ function FieldError({ children }: { children?: string }) {
 export function SignUpForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const signUp = useStore((s) => s.signUp);
   const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "" });
   const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const next = params.get("next");
 
@@ -39,22 +41,37 @@ export function SignUpForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const err: Errors = {};
-    if (form.name.trim().length < 2) err.name = "Enter your full name.";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) err.email = "Enter a valid email address.";
-    if (form.phone.trim() && !/^\+?6?0[\d\s-]{8,13}$/.test(form.phone.trim())) err.phone = "Enter a Malaysian number, e.g. +60 12-345 6789.";
-    if (!passwordValid(form.password)) err.password = "Your password doesn't meet every rule yet.";
+    const input = { name: form.name, email: form.email, phone: form.phone, password: form.password };
+    // The same Zod rules the server uses, run here first so mistakes show at once, box by box.
+    const check = signUpSchema.safeParse(input);
+    const err: Errors = check.success ? {} : fieldErrors(check.error);
     if (form.confirm !== form.password || !form.confirm) err.confirm = "Passwords don't match.";
     setErrors(err);
+    setFormError(null);
     if (Object.keys(err).length) return;
 
     setBusy(true);
-    await wait(800); // mock network round trip
-    const result = signUp({ name: form.name, email: form.email, phone: form.phone });
-    setBusy(false);
-    if (!result.ok) return setErrors({ email: result.error });
-    toast.success(`Welcome aboard, ${result.name.split(" ")[0]}!`, { description: "Your account is ready. Pick areas to follow in your profile." });
-    router.replace(destinationFor("public", next));
+    try {
+      // Runs on our server, which checks everything again. The confirm box never leaves the browser.
+      const result = await signUp(input);
+      if (!result.ok) {
+        if (result.field) setErrors({ [result.field]: result.error });
+        else setFormError(result.error);
+        return;
+      }
+      if ("checkEmail" in result) {
+        // Only when "Confirm email" is on in Supabase: the account exists, but there is no login yet.
+        toast.success("Check your inbox", { description: "Open the link we sent you, then sign in." });
+        router.replace(`/sign-in${next ? `?next=${encodeURIComponent(next)}` : ""}`);
+        return;
+      }
+      toast.success(`Welcome aboard, ${result.name.split(" ")[0]}!`, { description: "Your account is ready. Pick areas to follow in your profile." });
+      router.replace(destinationFor(result.role, next));
+    } catch {
+      setFormError("We can't reach our server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   const matches = form.confirm.length > 0 && form.confirm === form.password;
@@ -118,6 +135,8 @@ export function SignUpForm() {
           </ul>
           <FieldError>{errors.confirm}</FieldError>
         </div>
+
+        <FormAlert>{formError}</FormAlert>
 
         <Button type="submit" disabled={busy} className="h-11 w-full rounded-xl bg-blue-700 text-[15px] shadow-lg shadow-blue-800/20 hover:bg-blue-800">
           {busy ? <LoaderCircle className="animate-spin" /> : <UserPlus />}

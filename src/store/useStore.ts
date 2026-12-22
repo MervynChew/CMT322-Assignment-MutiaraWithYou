@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { isRealAccount, syncViewerUser } from "@/lib/auth/viewer";
 import {
   buildSeed,
   CURRENT_USER_ID,
@@ -22,6 +23,7 @@ import type {
   Roadblock,
   TravelMode,
   User,
+  Viewer,
 } from "@/lib/types";
 
 let counter = 0;
@@ -35,10 +37,15 @@ type NewChange = { kind: PendingChange["kind"]; roadblock: Roadblock };
 type State = {
   /** True once the seed has been shifted to the viewer's current date. */
   seeded: boolean;
-  /** True once the saved session has been read from the browser (avoids a guest flash). */
+  /** True once the server's viewer has been applied to the screen (avoids a guest flash). */
   sessionReady: boolean;
+  /** True once the screen settings saved in this browser have been read. */
+  storageReady: boolean;
+  /** Who is signed in, as the server checked it (null until it arrives). Never saved in the browser. */
+  viewer: Viewer | null;
+  /** Copy of viewer.role for drawing screens. The server never trusts it. */
   role: Role;
-  /** Signed-in account, or null for a guest. */
+  /** Signed-in account, or null for a guest. Copied from the viewer. */
   sessionUserId: string | null;
   /** Kinds of traffic the public map and feed show roadblocks for. */
   modeFilter: TravelMode[];
@@ -59,17 +66,13 @@ type State = {
   position: UserPosition | null;
 };
 
-export type SignUpInput = { name: string; email: string; phone?: string };
-export type AuthResult = { ok: true; role: Role; name: string } | { ok: false; error: string };
-
 type Actions = {
   rebaseSeed: () => void;
 
-  /** Mock sign in: any password is accepted for an email that has an account. */
-  signIn: (email: string) => AuthResult;
-  /** Mock sign up: creates a citizen account and signs it in. */
-  signUp: (input: SignUpInput) => AuthResult;
-  signOut: () => void;
+  /** Called with the server's answer to "who is signed in?" (see components/layout/viewer-hydrator.tsx). */
+  setViewer: (viewer: Viewer) => void;
+  /** Called once the screen settings saved in this browser have been read. */
+  markStorageReady: () => void;
 
   setModeFilter: (modes: TravelMode[]) => void;
   markAnnouncementsSeen: () => void;
@@ -104,13 +107,29 @@ export type Store = State & Actions;
 
 const seed = buildSeed(0);
 const ALL_MODES: TravelMode[] = ["car", "motorcycle", "pedestrian"];
-const normalEmail = (e: string) => e.trim().toLowerCase();
+
+/**
+ * Copies the server's viewer into the screen state. It waits until both have arrived:
+ * the viewer, and the settings saved in this browser (reading those replaces the user list).
+ */
+function applyViewer(s: Pick<State, "viewer" | "storageReady" | "users">): Partial<State> {
+  if (!s.viewer || !s.storageReady) return {};
+  const v = s.viewer;
+  return {
+    role: v.role,
+    sessionUserId: v.role === "guest" ? null : v.id,
+    users: syncViewerUser(s.users, v),
+    sessionReady: true,
+  };
+}
 
 export const useStore = create<Store>()(
   persist(
     (set, get) => ({
       seeded: false,
       sessionReady: false,
+      storageReady: false,
+      viewer: null,
       role: "guest",
       sessionUserId: null,
       modeFilter: ALL_MODES,
@@ -133,30 +152,8 @@ export const useStore = create<Store>()(
         set({ seeded: true, ...dated });
       },
 
-      signIn: (email) => {
-        const user = get().users.find((u) => normalEmail(u.email) === normalEmail(email));
-        if (!user) return { ok: false, error: "No account uses that email. Check it or create an account." };
-        const role: Role = user.id === ADMIN_USER_ID ? "admin" : "public";
-        set({ role, sessionUserId: user.id });
-        return { ok: true, role, name: user.name };
-      },
-
-      signUp: ({ name, email, phone }) => {
-        if (get().users.some((u) => normalEmail(u.email) === normalEmail(email)))
-          return { ok: false, error: "An account with this email already exists. Sign in instead." };
-        const user: User = {
-          id: uid("u"),
-          name: name.trim(),
-          email: email.trim(),
-          phone: phone?.trim() ?? "",
-          subscriptions: [],
-          notifications: { email: true, whatsapp: false, sms: false, smartLocation: false },
-        };
-        set((s) => ({ users: [...s.users, user], role: "public", sessionUserId: user.id }));
-        return { ok: true, role: "public", name: user.name };
-      },
-
-      signOut: () => set({ role: "guest", sessionUserId: null }),
+      setViewer: (viewer) => set((s) => ({ viewer, ...applyViewer({ ...s, viewer }) })),
+      markStorageReady: () => set((s) => ({ storageReady: true, ...applyViewer({ ...s, storageReady: true }) })),
 
       setModeFilter: (modes) => set({ modeFilter: modes.length ? modes : ALL_MODES }),
       markAnnouncementsSeen: () => set({ announcementsSeenAt: new Date().toISOString() }),
@@ -358,17 +355,19 @@ export const useStore = create<Store>()(
       storage: createJSONStorage(() => localStorage),
       // Read in <Providers> after hydration so the server HTML and first client render agree.
       skipHydration: true,
+      // Only screen settings are saved in the browser. Who is signed in (role, user id) is never
+      // saved here, and neither are real accounts' names or emails: they come from the server each time.
       partialize: (s) => ({
-        role: s.role,
-        sessionUserId: s.sessionUserId,
-        users: s.users,
+        users: s.users.filter((u) => !isRealAccount(u)),
         modeFilter: s.modeFilter,
         announcementsSeenAt: s.announcementsSeenAt,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;
-        // Accounts saved by an older version may miss newer notification settings.
-        const users = (p.users?.length ? p.users : current.users).map((u) => ({
+        // Older versions saved real accounts and the role; ignore those. Saved users may also
+        // miss newer notification settings.
+        const saved = (p.users ?? []).filter((u) => !isRealAccount(u));
+        const users = (saved.length ? saved : current.users).map((u) => ({
           ...u,
           notifications: {
             email: true,
@@ -378,14 +377,11 @@ export const useStore = create<Store>()(
             ...(u.notifications as Partial<User["notifications"]>),
           },
         }));
-        const signedIn = !!p.sessionUserId && users.some((u) => u.id === p.sessionUserId);
         return {
           ...current,
           users,
           modeFilter: p.modeFilter?.length ? p.modeFilter : current.modeFilter,
           announcementsSeenAt: p.announcementsSeenAt ?? null,
-          sessionUserId: signedIn ? p.sessionUserId! : null,
-          role: signedIn ? (p.role ?? "public") : "guest",
         };
       },
     },
