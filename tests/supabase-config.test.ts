@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { authCookieOptions, hasAuthCookie, readSupabaseEnv, withTimeout } from "@/lib/supabase/config";
+import { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
+import { authCookieOptions, expiredCookieOptions, hasAuthCookie, readSupabaseEnv, withTimeout } from "@/lib/supabase/config";
 
 describe("withTimeout", () => {
   // A fake request that never answers until it is told to stop.
@@ -87,5 +88,32 @@ describe("readSupabaseEnv", () => {
 
   test("a secret key pasted by mistake is refused, because it would skip Row Level Security", () => {
     expect(() => readSupabaseEnv({ ...good, SUPABASE_PUBLISHABLE_KEY: "sb_secret_abc123" })).toThrow(/SUPABASE_PUBLISHABLE_KEY/);
+  });
+});
+
+describe("expiredCookieOptions: deleting a cookie from the proxy", () => {
+  // What Next.js 16 does with a cookie the proxy set, on a Server Action request: it reads the
+  // Set-Cookie line back (mergeMiddlewareCookies) and writes it again for the action's response.
+  function copiedByNext(options: Parameters<ResponseCookies["set"]>[2]) {
+    const fromProxy = new Headers();
+    new ResponseCookies(fromProxy).set("mwy_last_active", "", options);
+    const readBack = new ResponseCookies(new Headers({ "set-cookie": fromProxy.get("set-cookie") ?? "" })).getAll()[0];
+    const forAction = new Headers();
+    new ResponseCookies(forAction).set(readBack);
+    return forAction.get("set-cookie") ?? "";
+  }
+
+  test("still deletes the cookie after Next.js copies it into a Server Action response", () => {
+    expect(copiedByNext(expiredCookieOptions("production"))).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+  });
+
+  test("why it is needed: Max-Age=0 alone is lost in that copy (0 counts as 'false')", () => {
+    const line = copiedByNext({ ...authCookieOptions("production"), maxAge: 0 });
+    expect(line).not.toContain("Max-Age");
+    expect(line).not.toContain("Expires");
+  });
+
+  test("keeps the same safety options as the login cookies", () => {
+    expect(expiredCookieOptions("production")).toMatchObject({ httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
   });
 });

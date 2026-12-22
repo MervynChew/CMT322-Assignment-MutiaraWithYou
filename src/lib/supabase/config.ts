@@ -61,3 +61,12 @@ export function authCookieOptions(nodeEnv: string | undefined = process.env.NODE
     path: "/",
   } as const;
 }
+
+/**
+ * Options that delete a cookie. Max-Age=0 alone is not enough from the proxy: on a Server Action
+ * request, Next.js copies the proxy's cookies into the action's response and drops "Max-Age=0"
+ * (0 counts as "false"), so the browser would keep an empty cookie. A date in 1970 survives that copy.
+ */
+export function expiredCookieOptions(nodeEnv: string | undefined = process.env.NODE_ENV) {
+  return { ...authCookieOptions(nodeEnv), maxAge: 0, expires: new Date(0) };
+}
