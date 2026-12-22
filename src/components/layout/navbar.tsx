@@ -2,9 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
 import {
   ChevronDown,
   ClipboardList,
@@ -21,6 +20,7 @@ import {
   User,
   UserCog,
 } from "lucide-react";
+import { useSignOut } from "@/components/modules/auth/use-sign-out";
 import { cn } from "@/lib/utils";
 import { useCurrentUser, useStore } from "@/store/useStore";
 import {
@@ -198,11 +198,10 @@ function initialsOf(name: string) {
 
 /** Sign-in button for guests, account menu once signed in. */
 function AccountButton({ admin }: { admin: boolean }) {
-  const router = useRouter();
   const pathname = usePathname();
   const role = useStore((s) => s.role);
   const ready = useStore((s) => s.sessionReady);
-  const signOut = useStore((s) => s.signOut);
+  const signOut = useSignOut();
   const user = useCurrentUser();
 
   if (!ready) return <span aria-hidden className="h-10 w-24 rounded-full bg-slate-900/5" />;
@@ -278,11 +277,7 @@ function AccountButton({ admin }: { admin: boolean }) {
         <DropdownMenuItem
           variant="destructive"
           className="rounded-xl"
-          onSelect={() => {
-            signOut();
-            router.push("/");
-            toast("Signed out", { description: "See you again soon." });
-          }}
+          onSelect={() => signOut("Signed out", "See you again soon.")}
         >
           <LogOut /> Sign out
         </DropdownMenuItem>

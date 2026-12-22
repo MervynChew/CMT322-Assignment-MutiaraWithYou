@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
 import { MobileTabBar, Navbar } from "@/components/layout/navbar";
 import { Providers } from "@/components/layout/providers";
+import { ViewerSync } from "@/components/layout/viewer-sync";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -65,6 +67,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body suppressHydrationWarning className="min-h-full bg-slate-50 text-slate-900">
         <Providers>
+          {/* Who is signed in, checked on the server. It reads cookies, so it waits inside Suspense. */}
+          <Suspense fallback={null}>
+            <ViewerSync />
+          </Suspense>
           {/* Soft colour at the top of every page, so the frosted navbar reads as glass even before scrolling */}
           <div aria-hidden className="mu-aurora pointer-events-none absolute inset-x-0 top-0 -z-10 h-[30rem] overflow-hidden" />
           <Navbar />
