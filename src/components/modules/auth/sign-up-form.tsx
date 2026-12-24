@@ -92,7 +92,7 @@ export function SignUpForm() {
             <Label htmlFor="su-phone">
               Phone <span className="font-normal text-slate-400">(optional)</span>
             </Label>
-            <Input id="su-phone" type="tel" autoComplete="tel" value={form.phone} onChange={set("phone")} placeholder="+60 12-345 6789" aria-invalid={!!errors.phone} className={authInput} />
+            <Input id="su-phone" type="tel" autoComplete="tel" value={form.phone} onChange={set("phone")} placeholder="012-345 6789" aria-invalid={!!errors.phone} className={authInput} />
             <FieldError>{errors.phone}</FieldError>
           </div>
         </div>

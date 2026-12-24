@@ -13,7 +13,8 @@ describe("signUpSchema", () => {
     const result = signUpSchema.parse(good);
     expect(result.name).toBe("Aisyah Rahman");
     expect(result.email).toBe("aisyah.rahman@gmail.com");
-    expect(result.phone).toBe("+60 12-345 6789");
+    // The phone is saved in one standard form, however it was typed.
+    expect(result.phone).toBe("+60123456789");
   });
 
   test("the phone is optional: a blank phone becomes undefined", () => {
@@ -41,12 +42,31 @@ describe("signUpSchema", () => {
     expect(signUpSchema.safeParse({ ...good, email: "aisyah@" }).success).toBe(false);
   });
 
-  test("refuses a phone number that is not Malaysian", () => {
+  test("refuses a phone number that is not a Malaysian mobile number", () => {
     expect(signUpSchema.safeParse({ ...good, phone: "12345" }).success).toBe(false);
+    expect(signUpSchema.safeParse({ ...good, phone: "03-1234 5678" }).success).toBe(false);
+    expect(signUpSchema.safeParse({ ...good, phone: "0---------" }).success).toBe(false);
   });
 
   test("refuses a one-letter name", () => {
     expect(signUpSchema.safeParse({ ...good, name: " A " }).success).toBe(false);
+  });
+
+  test("accepts the names Malaysians really have, and tidies extra spaces", () => {
+    for (const name of ["Siti Nur Aisyah binti Ahmad", "Muthu a/l Ramasamy", "Ahmad @ Mat Saman", "Mary D'Cruz", "陈伟明", "A. Rahman"]) {
+      expect(signUpSchema.parse({ ...good, name }).name).toBe(name);
+    }
+    expect(signUpSchema.parse({ ...good, name: "  Aisyah    Rahman " }).name).toBe("Aisyah Rahman");
+  });
+
+  test("refuses digits, emoji and other symbols in a name", () => {
+    for (const name of ["Aisyah123", "😀😀", "<b>Hi</b>", "-- --", "Ali #1"]) {
+      expect(signUpSchema.safeParse({ ...good, name }).error?.issues[0]?.message).toBe("Use letters, spaces and . ' - / @ ( ) only.");
+    }
+  });
+
+  test("refuses a name with a rude word", () => {
+    expect(signUpSchema.safeParse({ ...good, name: "Ali Bodoh" }).error?.issues[0]?.message).toBe("Please use your real name, without rude words.");
   });
 
   test("drops extra fields, so nobody can send a role with the sign-up", () => {

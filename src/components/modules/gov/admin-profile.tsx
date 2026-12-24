@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -8,6 +9,7 @@ import {
   Check,
   ClipboardList,
   KeyRound,
+  LoaderCircle,
   LogOut,
   MapPinned,
   Megaphone,
@@ -23,7 +25,10 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
+import { updateProfile } from "@/lib/actions/profile";
+import { formatPhone } from "@/lib/phone";
 import { formatDate } from "@/lib/time";
+import { profileUpdateSchema } from "@/lib/validation/profile";
 import { cn } from "@/lib/utils";
 import { useCurrentUser, useStore } from "@/store/useStore";
 import { AdminPageHeader, Panel } from "./admin-shell";
@@ -42,8 +47,34 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
   const updateUser = useStore((s) => s.updateUser);
   const setNotification = useStore((s) => s.setNotification);
   const signOut = useSignOut();
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: user.name, email: user.email, phone: user.phone });
+  const [saving, setSaving] = useState(false);
+  // The email is not editable yet: changing it needs a confirmation email (planned for later).
+  const [form, setForm] = useState({ name: user.name, phone: formatPhone(user.phone) });
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    const change = { name: form.name, phone: form.phone };
+    // The same rules as the server, so a mistake shows at once. The server checks again.
+    const check = profileUpdateSchema.safeParse(change);
+    if (!check.success) return toast.error(check.error.issues[0]?.message ?? "Check the form and try again.");
+    setSaving(true);
+    try {
+      const result = await updateProfile(change);
+      if (!result.ok) return toast.error(result.error);
+      // Show the saved values now; the refresh then reads them again from the database.
+      updateUser(user.id, { name: result.name, phone: result.phone });
+      setEditing(false);
+      toast.success("Profile updated");
+      router.refresh();
+    } catch {
+      toast.error("We can't reach our server. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const counts = {
     post: activity.filter((a) => a.kind === "post").length,
@@ -76,7 +107,7 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
                 size="sm"
                 className="rounded-full"
                 onClick={() => {
-                  setForm({ name: user.name, email: user.email, phone: user.phone });
+                  setForm({ name: user.name, phone: formatPhone(user.phone) });
                   setEditing(true);
                 }}
               >
@@ -90,7 +121,7 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
               </div>
               <div className="p-4">
                 <dt className="text-xs text-slate-500">Phone</dt>
-                <dd className="mt-0.5 font-medium">{user.phone}</dd>
+                <dd className="mt-0.5 font-medium">{formatPhone(user.phone) || "Not added"}</dd>
               </div>
             </dl>
           </Panel>
@@ -182,28 +213,27 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
             <DialogTitle>Edit admin profile</DialogTitle>
             <DialogDescription>Shown on announcements and in the audit trail.</DialogDescription>
           </DialogHeader>
-          <form
-            id="admin-profile"
-            className="grid gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (form.name.trim().length < 2) return toast.error("Enter a name.");
-              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return toast.error("Enter a valid email.");
-              updateUser(user.id, { name: form.name.trim(), email: form.email.trim(), phone: form.phone.trim() });
-              setEditing(false);
-              toast.success("Profile updated");
-            }}
-          >
-            {(["name", "email", "phone"] as const).map((k) => (
-              <div key={k} className="grid gap-1.5">
-                <Label htmlFor={`ap-${k}`} className="capitalize">{k}</Label>
-                <Input id={`ap-${k}`} value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} className="h-10 rounded-xl" />
-              </div>
-            ))}
+          <form id="admin-profile" className="grid gap-3" onSubmit={save} noValidate>
+            <div className="grid gap-1.5">
+              <Label htmlFor="ap-name">Name</Label>
+              <Input id="ap-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="h-10 rounded-xl" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="ap-email">Email</Label>
+              <Input id="ap-email" value={user.email} readOnly disabled className="h-10 rounded-xl" />
+              <p className="text-xs text-slate-500">Changing your email needs a confirmation email. That comes later.</p>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="ap-phone">Phone</Label>
+              <Input id="ap-phone" type="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="Leave blank for no number" className="h-10 rounded-xl" />
+            </div>
           </form>
           <DialogFooter className="gap-2">
             <Button variant="ghost" className="rounded-full" onClick={() => setEditing(false)}>Cancel</Button>
-            <Button type="submit" form="admin-profile" className="rounded-full bg-blue-700 hover:bg-blue-800">Save</Button>
+            <Button type="submit" form="admin-profile" disabled={saving} className="rounded-full bg-blue-700 hover:bg-blue-800">
+              {saving && <LoaderCircle className="animate-spin" />}
+              {saving ? "Saving…" : "Save"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
