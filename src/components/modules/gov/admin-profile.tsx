@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
+import { formatDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useCurrentUser, useStore } from "@/store/useStore";
 import { AdminPageHeader, Panel } from "./admin-shell";
@@ -34,7 +35,8 @@ const PERMISSIONS = [
   { label: "Manage admin accounts", granted: false, icon: UserCog },
 ];
 
-export function AdminProfile() {
+/** twoFactorSince: when this admin set up their authenticator app (from Supabase), or null. */
+export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null }) {
   const user = useCurrentUser();
   const activity = useStore((s) => s.activity);
   const updateUser = useStore((s) => s.updateUser);
@@ -113,8 +115,14 @@ export function AdminProfile() {
             <ul className="space-y-3 text-sm">
               <li className="flex items-center justify-between">
                 <span className="text-slate-600">Two-factor authentication</span>
-                {/* Honest until 2FA is built (a later task): never show a made-up status. */}
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">Not set up yet</span>
+                {/* Real status from Supabase (the server passes it in). */}
+                {twoFactorSince ? (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                    On · since {formatDate(twoFactorSince)}
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">Not set up</span>
+                )}
               </li>
               <li className="flex items-center justify-between">
                 <span className="text-slate-600">Session</span>

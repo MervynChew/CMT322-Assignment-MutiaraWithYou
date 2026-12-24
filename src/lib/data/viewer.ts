@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
+import { verifiedTotp, type VerifiedTotp } from "@/lib/auth/admin-access";
 import { hasFreshStamp, IDLE_COOKIE } from "@/lib/auth/idle";
 import { GUEST, toViewer } from "@/lib/auth/viewer";
 import { hasAuthCookie } from "@/lib/supabase/config";
@@ -12,25 +13,37 @@ import type { Viewer } from "@/lib/types";
  * Two ways to check the login token:
  * - "token": getClaims() checks the token's signature on our server. Fast, no network call,
  *   but a token copied before sign-out still passes until it expires (about 1 hour).
- * - "session": getUser() asks Supabase Auth itself, so a token from a signed-out session fails.
+ * - "session": getUser() also asks Supabase Auth itself, so a token from a signed-out session
+ *   fails. It also lists the person's authenticator apps (for admin 2FA).
  */
 type LoginCheck = "token" | "session";
 type SupabaseServer = Awaited<ReturnType<typeof createClient>>;
 
-/** The checked login's user id and email, or null when the check fails. */
+/**
+ * A checked login, with what the admin checks need (src/lib/data/admin.ts):
+ * - aal: "aal2" once the person typed the 6-digit code in this session, otherwise "aal1".
+ *   It comes from the signed token, so nobody can change it.
+ * - totp: the person's finished authenticator app setup. Only the "session" check fills it.
+ */
+export type CheckedLogin = { viewer: Viewer; aal: string | null; totp: VerifiedTotp | null };
+const NOBODY: CheckedLogin = { viewer: GUEST, aal: null, totp: null };
+
+/** The checked login's user id, email, level and authenticator app, or null when the check fails. */
 async function checkLogin(supabase: SupabaseServer, check: LoginCheck) {
-  if (check === "token") {
-    const { data, error } = await supabase.auth.getClaims();
-    return error || !data ? null : { sub: data.claims.sub, email: data.claims.email };
-  }
-  const { data, error } = await supabase.auth.getUser();
-  return error || !data.user ? null : { sub: data.user.id, email: data.user.email };
+  const { data: token, error } = await supabase.auth.getClaims();
+  if (error || !token) return null;
+  const { sub, email, aal } = token.claims;
+  if (check === "token") return { sub, email, aal: aal ?? null, totp: null };
+
+  const { data, error: userError } = await supabase.auth.getUser();
+  if (userError || !data.user || data.user.id !== sub) return null;
+  return { sub, email: data.user.email, aal: aal ?? null, totp: verifiedTotp(data.user.factors) };
 }
 
-async function loadViewer(check: LoginCheck): Promise<Viewer> {
+async function loadLogin(check: LoginCheck): Promise<CheckedLogin> {
   const cookieStore = await cookies();
   // No login cookie: a guest. No need to ask Supabase (and no .env.local needed).
-  if (!hasAuthCookie(cookieStore.getAll())) return GUEST;
+  if (!hasAuthCookie(cookieStore.getAll())) return NOBODY;
 
   // Signed in: the rest runs only for a real visit, never while Next.js prepares a page ahead of
   // time. Supabase reads the clock (Date.now) to check if the token expired, and a login check
@@ -40,11 +53,11 @@ async function loadViewer(check: LoginCheck): Promise<Viewer> {
   try {
     const supabase = await createClient();
     const login = await checkLogin(supabase, check);
-    if (!login) return GUEST;
+    if (!login) return NOBODY;
 
     // 30 minutes without activity: treat the person as a guest here too. The proxy normally
     // ends the session first, but it skips some addresses (like /x.png), so we check again.
-    if (!hasFreshStamp(cookieStore.get(IDLE_COOKIE)?.value, login.sub, Date.now())) return GUEST;
+    if (!hasFreshStamp(cookieStore.get(IDLE_COOKIE)?.value, login.sub, Date.now())) return NOBODY;
 
     // Row Level Security lets each person read only their own row.
     const { data: row } = await supabase
@@ -52,9 +65,10 @@ async function loadViewer(check: LoginCheck): Promise<Viewer> {
       .select("full_name, phone, role")
       .eq("id", login.sub)
       .maybeSingle();
-    return toViewer(login, row);
+    const viewer = toViewer(login, row);
+    return viewer.role === "guest" ? NOBODY : { viewer, aal: login.aal, totp: login.totp };
   } catch {
-    return GUEST; // Supabase is unreachable: show the page as a guest.
+    return NOBODY; // Supabase is unreachable: show the page as a guest.
   }
 }
 
@@ -63,10 +77,11 @@ async function loadViewer(check: LoginCheck): Promise<Viewer> {
  * React's cache() makes it run at most once per request, however many components ask.
  * It reads cookies, so call it only inside a <Suspense> boundary or a Server Action.
  */
-export const getViewer = cache(() => loadViewer("token"));
+export const getViewer = cache(async () => (await loadLogin("token")).viewer);
 
 /**
- * Who is signed in, asking Supabase Auth itself. Use it for every admin check
- * (see <AdminOnly> and requireAdmin), so a login cookie copied before sign-out stops working.
+ * Who is signed in, asking Supabase Auth itself, with their 2FA level and authenticator app.
+ * Every admin check uses it (through src/lib/data/admin.ts), so a login cookie copied before
+ * sign-out stops working.
  */
-export const getCheckedViewer = cache(() => loadViewer("session"));
+export const getCheckedLogin = cache(() => loadLogin("session"));

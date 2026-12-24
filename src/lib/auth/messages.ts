@@ -13,7 +13,7 @@ function unreachable(error: AuthErrorLike) {
  * One plain line for the server log (the terminal, or Vercel's logs), so the team can see why
  * a login failed. It leaves out Supabase's own text, which can contain the person's email.
  */
-export function authLogLine(action: "sign-in" | "sign-up" | "sign-out", error: AuthErrorLike): string {
+export function authLogLine(action: "sign-in" | "sign-up" | "sign-out" | "two-factor", error: AuthErrorLike): string {
   return `[auth] ${action} failed: code=${error.code ?? "none"} status=${error.status ?? "none"} name=${error.name ?? "none"}`;
 }
 
@@ -65,5 +65,24 @@ export function authErrorMessage(action: "sign-in" | "sign-up", error: AuthError
       return "Use a real email address.";
     default:
       return "We couldn't create your account. Try again.";
+  }
+}
+
+/** Turns a Supabase error from the 6-digit code step (setup or sign-in) into a short message. */
+export function twoFactorErrorMessage(error: AuthErrorLike): string {
+  if (unreachable(error)) return OFFLINE;
+  switch (error.code) {
+    case "over_request_rate_limit":
+      return TOO_MANY;
+    case "mfa_verification_failed":
+      return "That code is not right. Type the code your app shows now.";
+    case "mfa_challenge_expired":
+    case "mfa_factor_not_found":
+      return "That took too long. Start again.";
+    case "mfa_totp_enroll_not_enabled":
+    case "mfa_totp_verify_not_enabled":
+      return "Two-step sign-in is turned off on this server. Please tell the Mutiara team.";
+    default:
+      return "We couldn't check your code. Try again.";
   }
 }
