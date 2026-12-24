@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { authErrorField, authErrorMessage, authLogLine } from "@/lib/auth/messages";
+import { authErrorField, authErrorMessage, authLogLine, twoFactorErrorMessage } from "@/lib/auth/messages";
 
 describe("authErrorField", () => {
   test.each(["user_already_exists", "email_exists", "email_address_invalid"])("%s belongs under the email box", (code) => {
@@ -100,6 +100,43 @@ describe("authLogLine", () => {
   test("still says something useful for a network failure with no code", () => {
     expect(authLogLine("sign-out", { name: "AuthRetryableFetchError", status: 0 })).toBe(
       "[auth] sign-out failed: code=none status=0 name=AuthRetryableFetchError",
+    );
+  });
+});
+
+describe("twoFactorErrorMessage: the 6-digit code step", () => {
+  test("a wrong or old code says so, and how to fix it", () => {
+    expect(twoFactorErrorMessage({ code: "mfa_verification_failed", status: 422 })).toBe(
+      "That code is not right. Type the code your app shows now.",
+    );
+  });
+
+  test("an expired or unknown setup asks to start again", () => {
+    expect(twoFactorErrorMessage({ code: "mfa_challenge_expired" })).toBe("That took too long. Start again.");
+    expect(twoFactorErrorMessage({ code: "mfa_factor_not_found" })).toBe("That took too long. Start again.");
+  });
+
+  test("2FA switched off in Supabase is a problem for the team", () => {
+    expect(twoFactorErrorMessage({ code: "mfa_totp_enroll_not_enabled" })).toBe(
+      "Two-step sign-in is turned off on this server. Please tell the Mutiara team.",
+    );
+    expect(twoFactorErrorMessage({ code: "mfa_totp_verify_not_enabled" })).toBe(
+      "Two-step sign-in is turned off on this server. Please tell the Mutiara team.",
+    );
+  });
+
+  test("too many tries and network failures use the usual messages", () => {
+    expect(twoFactorErrorMessage({ code: "over_request_rate_limit", status: 429 })).toBe(TOO_MANY);
+    expect(twoFactorErrorMessage({ name: "AuthRetryableFetchError", status: 0 })).toBe(OFFLINE);
+  });
+
+  test("anything else gets a safe general message", () => {
+    expect(twoFactorErrorMessage({ code: "mfa_ip_address_mismatch" })).toBe("We couldn't check your code. Try again.");
+  });
+
+  test("the log line names the step", () => {
+    expect(authLogLine("two-factor", { code: "mfa_verification_failed", status: 422 })).toBe(
+      "[auth] two-factor failed: code=mfa_verification_failed status=422 name=none",
     );
   });
 });

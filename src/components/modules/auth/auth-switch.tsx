@@ -44,6 +44,9 @@ function Switch() {
 
 /** Sign in / Create account toggle that keeps the ?next= target when switching. */
 export function AuthSwitch() {
+  const pathname = usePathname();
+  // Other pages in this frame (the admin two-step sign-in) have no tabs.
+  if (!TABS.some((t) => t.href === pathname)) return null;
   return (
     <Suspense fallback={<div className="mb-8 h-10 rounded-full bg-slate-100" />}>
       <Switch />
