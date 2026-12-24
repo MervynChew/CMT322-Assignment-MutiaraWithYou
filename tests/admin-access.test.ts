@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { adminAccess, qrCodeImage, verifiedTotp } from "@/lib/auth/admin-access";
+import { adminAccess, profileEditor, qrCodeImage, verifiedTotp } from "@/lib/auth/admin-access";
+import type { Viewer } from "@/lib/types";
 
 // Admins must use two-step sign-in (2FA): a password, then a 6-digit code from an authenticator app.
 // Supabase marks a session "aal1" after the password and "aal2" after the code.
@@ -100,5 +101,28 @@ describe("qrCodeImage: the QR code picture for an <img>", () => {
     expect(qrCodeImage("data:text/html,<script>alert(1)</script>")).toBeNull();
     expect(qrCodeImage("data:image/svg+xml;utf-8,<!-- a comment --><script>alert(1)</script>")).toBeNull();
     expect(qrCodeImage("")).toBeNull();
+  });
+});
+
+describe("profileEditor: who may change their own name and phone", () => {
+  const citizen: Viewer = { role: "public", id: "citizen-id", name: "Aisyah", email: "a@example.com", phone: "" };
+  const admin: Viewer = { role: "admin", id: "admin-id", name: "Ops", email: "o@example.com", phone: "" };
+
+  test("a guest is refused", () => {
+    expect(profileEditor({ role: "guest" }, "not-admin")).toEqual({ error: "Your session has ended. Sign in again to change your profile." });
+  });
+
+  test("a signed-in citizen may change their own profile, and only their own", () => {
+    expect(profileEditor(citizen, "not-admin")).toEqual({ id: "citizen-id" });
+  });
+
+  test("an admin who has not passed two-step sign-in is refused (a stolen password is not enough)", () => {
+    const refused = { error: "Finish two-step sign-in first, then try again." };
+    expect(profileEditor(admin, "enter-code")).toEqual(refused);
+    expect(profileEditor(admin, "setup-2fa")).toEqual(refused);
+  });
+
+  test("an admin who passed two-step sign-in may change their own profile", () => {
+    expect(profileEditor(admin, "ok")).toEqual({ id: "admin-id" });
   });
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Role } from "@/lib/types";
+import type { Role, Viewer } from "@/lib/types";
 
 /**
  * Admins must use two-step sign-in (2FA): their password, then a 6-digit code from an
@@ -19,6 +19,17 @@ export function adminAccess({ role, aal, hasTotp }: { role: Role; aal: string | 
   // No app: set one up, even if an old token still says aal2 (its app was removed by the team).
   if (!hasTotp) return "setup-2fa";
   return aal === "aal2" ? "ok" : "enter-code";
+}
+
+/**
+ * Who may change a profile, and whose. The answer is always the signed-in person's own id,
+ * never an id from the browser. An admin must have passed two-step sign-in, like everywhere
+ * else in the console, so a stolen admin password alone changes nothing.
+ */
+export function profileEditor(viewer: Viewer, access: AdminAccess): { id: string } | { error: string } {
+  if (viewer.role === "guest") return { error: "Your session has ended. Sign in again to change your profile." };
+  if (viewer.role === "admin" && access !== "ok") return { error: "Finish two-step sign-in first, then try again." };
+  return { id: viewer.id };
 }
 
 /** One finished authenticator app setup. */

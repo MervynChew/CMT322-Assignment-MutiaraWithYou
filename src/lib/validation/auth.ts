@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { toMalaysianMobile } from "@/lib/phone";
+import { hasRudeWord } from "./rude-words";
 
 /**
  * Rules for sign-up and sign-in. The forms use them to help people as they type, and the
@@ -19,21 +21,52 @@ export const passwordValid = (p: string) => passwordScore(p) === PASSWORD_RULES.
 /** Supabase stores passwords with bcrypt, which reads only the first 72 bytes, so longer ones are refused. */
 export const PASSWORD_MAX_BYTES = 72;
 
-export const PHONE_PATTERN = /^\+?6?0[\d\s-]{8,13}$/;
-
 const email = z
   .string()
   .trim()
   .toLowerCase()
   .pipe(z.email("Enter a valid email address.").max(254));
 
-const phone = z
+// Letters from any language (Malay, Chinese, Tamil, ...) with their accent marks, spaces, and the
+// marks Malaysian names use: "A. Rahman", "Mary D'Cruz", "Muthu a/l Ramasamy", "Ahmad @ Mat".
+// It must start with a letter, so a name always has at least one.
+const NAME_CHARACTERS = /^[\p{L}\p{M}][\p{L}\p{M} .'’\-/@()]*$/u;
+
+/** A person's full name, with extra spaces removed. Sign-up and the profile page share this rule. */
+export const fullName = z
+  .string()
+  .transform((name) => name.trim().replace(/\s+/g, " "))
+  .pipe(
+    z
+      .string()
+      .min(2, "Enter your full name.")
+      .max(100, "Use at most 100 characters.")
+      .regex(NAME_CHARACTERS, "Use letters, spaces and . ' - / @ ( ) only.")
+      .refine((name) => !hasRudeWord(name), "Please use your real name, without rude words."),
+  );
+
+const PHONE_MESSAGE = "Enter a Malaysian mobile number, e.g. 012-345 6789.";
+
+/**
+ * A Malaysian mobile number (see src/lib/phone.ts), saved in one standard form ("+60123456789"),
+ * or "" for no number. Sign-up and the profile page share this rule.
+ */
+export const phoneOrBlank = z
   .string()
   .trim()
-  .max(20, "Enter a Malaysian number, e.g. +60 12-345 6789.")
-  .optional()
-  .transform((p) => p || undefined)
-  .refine((p) => p === undefined || PHONE_PATTERN.test(p), "Enter a Malaysian number, e.g. +60 12-345 6789.");
+  .max(20, PHONE_MESSAGE)
+  .transform((phone, ctx) => {
+    if (phone === "") return "";
+    const mobile = toMalaysianMobile(phone);
+    if (mobile === null) {
+      ctx.addIssue({ code: "custom", message: PHONE_MESSAGE });
+      return z.NEVER;
+    }
+    return mobile;
+  });
+
+/** Sign-up: the phone may be left out or blank; both become undefined. */
+const phone = phoneOrBlank.optional().transform((p) => p || undefined);
 
 const newPassword = z
   .string()
@@ -42,7 +75,7 @@ const newPassword = z
 
 /** z.object drops any field it does not list, so a "role" sent with the sign-up never gets through. */
 export const signUpSchema = z.object({
-  name: z.string().trim().min(2, "Enter your full name.").max(100, "Use at most 100 characters."),
+  name: fullName,
   email,
   phone,
   password: newPassword,

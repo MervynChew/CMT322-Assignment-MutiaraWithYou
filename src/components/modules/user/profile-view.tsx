@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -36,10 +37,13 @@ import {
 } from "@/components/ui/dialog";
 import { AuthGate } from "@/components/shared/auth-gate";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
+import { updateProfile } from "@/lib/actions/profile";
 import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/mock-data";
+import { formatPhone } from "@/lib/phone";
 import { relativeTime } from "@/lib/time";
 import type { User } from "@/lib/types";
+import { profileUpdateSchema } from "@/lib/validation/profile";
 import { useDeviceLocation } from "@/hooks/use-device-location";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useCurrentUser, useStore } from "@/store/useStore";
@@ -274,7 +278,7 @@ function Notifications({ user, onAddPhone }: { user: User; onAddPhone: () => voi
         checked={n[key]}
         onCheckedChange={(v) => {
           setNotification(key, v);
-          toast(v ? `${name} alerts on` : `${name} alerts off`, { description: v ? `Announcements will be sent to ${user.phone}.` : undefined });
+          toast(v ? `${name} alerts on` : `${name} alerts off`, { description: v ? `Announcements will be sent to ${formatPhone(user.phone)}.` : undefined });
         }}
       />
     );
@@ -294,7 +298,7 @@ function Notifications({ user, onAddPhone }: { user: User; onAddPhone: () => voi
         icon={MessageCircle}
         tone={n.whatsapp && hasPhone ? "green" : "slate"}
         title="WhatsApp"
-        subtitle={hasPhone ? user.phone : "Add a phone number to get WhatsApp messages"}
+        subtitle={hasPhone ? formatPhone(user.phone) : "Add a phone number to get WhatsApp messages"}
         htmlFor={hasPhone ? "sw-whatsapp" : undefined}
         trailing={phoneChannel("whatsapp", "WhatsApp")}
       />
@@ -302,7 +306,7 @@ function Notifications({ user, onAddPhone }: { user: User; onAddPhone: () => voi
         icon={MessageSquareText}
         tone={n.sms && hasPhone ? "indigo" : "slate"}
         title="SMS"
-        subtitle={hasPhone ? `Text messages to ${user.phone}` : "Add a phone number to get text messages"}
+        subtitle={hasPhone ? `Text messages to ${formatPhone(user.phone)}` : "Add a phone number to get text messages"}
         htmlFor={hasPhone ? "sw-sms" : undefined}
         trailing={phoneChannel("sms", "SMS")}
       />
@@ -358,33 +362,52 @@ function DeviceLocation() {
 
 /* ---------- Edit dialog ---------- */
 
-type EditKey = "name" | "email" | "phone";
-const EDIT_META: Record<EditKey, { label: string; type: string; hint: string; validate: (v: string) => string | null }> = {
+// The email is not editable yet: changing it needs a confirmation email (planned for later).
+type EditKey = "name" | "phone";
+const EDIT_META: Record<EditKey, { label: string; type: string; hint: string }> = {
   name: {
     label: "Your name",
     type: "text",
     hint: "Shown on your reports and in your account menu.",
-    validate: (v) => (v.trim().length < 2 ? "Enter your name." : null),
-  },
-  email: {
-    label: "Email address",
-    type: "email",
-    hint: "Used for announcement emails and report follow-ups.",
-    validate: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : "Enter a valid email address."),
   },
   phone: {
     label: "Phone number",
     type: "tel",
-    hint: "Used for WhatsApp and SMS alerts, if you turn them on.",
-    validate: (v) => (/^\+?6?0[\d\s-]{8,13}$/.test(v.trim()) ? null : "Enter a Malaysian number, e.g. +60 12-345 6789."),
+    hint: "Used for WhatsApp and SMS alerts, if you turn them on. Leave it blank to remove it.",
   },
 };
 
 function EditDialog({ field, user, onClose }: { field: EditKey | null; user: User; onClose: () => void }) {
+  const router = useRouter();
   const updateUser = useStore((s) => s.updateUser);
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const meta = field ? EDIT_META[field] : null;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!field || !meta || saving) return;
+    const change = { [field]: value };
+    // The same rules as the server, so a mistake shows at once. The server checks again.
+    const check = profileUpdateSchema.safeParse(change);
+    if (!check.success) return setError(check.error.issues[0]?.message ?? "Check this and try again.");
+    setError(null);
+    setSaving(true);
+    try {
+      const result = await updateProfile(change);
+      if (!result.ok) return setError(result.error);
+      // Show the saved values now; the refresh then reads them again from the database.
+      updateUser(user.id, { name: result.name, phone: result.phone });
+      toast.success(`${meta.label} updated`);
+      onClose();
+      router.refresh();
+    } catch {
+      setError("We can't reach our server. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <Dialog
@@ -396,7 +419,7 @@ function EditDialog({ field, user, onClose }: { field: EditKey | null; user: Use
       <DialogContent
         className="rounded-[28px] p-6 sm:max-w-md"
         onOpenAutoFocus={() => {
-          setValue(field ? user[field] : "");
+          setValue(field === "phone" ? formatPhone(user.phone) : field ? user[field] : "");
           setError(null);
         }}
       >
@@ -404,19 +427,7 @@ function EditDialog({ field, user, onClose }: { field: EditKey | null; user: Use
           <DialogTitle className="text-xl">{meta?.label}</DialogTitle>
           <DialogDescription>{meta?.hint}</DialogDescription>
         </DialogHeader>
-        <form
-          id="edit-profile"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!field || !meta) return;
-            const err = meta.validate(value);
-            if (err) return setError(err);
-            updateUser(user.id, { [field]: value.trim() });
-            toast.success(`${meta.label} updated`);
-            onClose();
-          }}
-          className="space-y-2"
-        >
+        <form id="edit-profile" onSubmit={save} noValidate className="space-y-2">
           <Label htmlFor="edit-value" className="sr-only">
             {meta?.label}
           </Label>
@@ -436,8 +447,9 @@ function EditDialog({ field, user, onClose }: { field: EditKey | null; user: Use
               Cancel
             </Button>
           </DialogClose>
-          <Button type="submit" form="edit-profile" className="h-11 flex-1 rounded-full bg-blue-700 hover:bg-blue-800">
-            Save
+          <Button type="submit" form="edit-profile" disabled={saving} className="h-11 flex-1 rounded-full bg-blue-700 hover:bg-blue-800">
+            {saving && <LoaderCircle className="animate-spin" />}
+            {saving ? "Saving…" : "Save"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -460,8 +472,14 @@ function ProfileContent() {
         <div className="space-y-6">
           <Group title="Account details">
             <Row icon={UserRound} tone="blue" title="Name" subtitle={user.name} onClick={() => setEditing("name")} />
-            <Row icon={Mail} tone="blue" title="Email" subtitle={user.email} onClick={() => setEditing("email")} />
-            <Row icon={Phone} tone="emerald" title="Phone number" subtitle={user.phone || "Not added"} onClick={() => setEditing("phone")} />
+            <Row
+              icon={Mail}
+              tone="blue"
+              title="Email"
+              subtitle={user.email}
+              trailing={<span className="shrink-0 text-xs text-slate-400">Can&apos;t change yet</span>}
+            />
+            <Row icon={Phone} tone="emerald" title="Phone number" subtitle={formatPhone(user.phone) || "Not added"} onClick={() => setEditing("phone")} />
           </Group>
 
           <Notifications user={user} onAddPhone={() => setEditing("phone")} />
