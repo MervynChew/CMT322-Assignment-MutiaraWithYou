@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ChangePasswordDialog } from "@/components/modules/auth/change-password-dialog";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
 import { updateProfile } from "@/lib/actions/profile";
 import { formatPhone } from "@/lib/phone";
@@ -50,6 +51,7 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   // The email is not editable yet: changing it needs a confirmation email (planned for later).
   const [form, setForm] = useState({ name: user.name, phone: formatPhone(user.phone) });
 
@@ -160,9 +162,12 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
                 <span className="text-xs text-slate-500">This browser · signed in now</span>
               </li>
             </ul>
+            <Button variant="outline" className="mt-4 w-full rounded-full" onClick={() => setChangingPassword(true)}>
+              <KeyRound /> Change password
+            </Button>
             <Button
               variant="destructive"
-              className="mt-4 w-full rounded-full"
+              className="mt-2 w-full rounded-full"
               onClick={() => signOut("Signed out of the operations console")}
             >
               <LogOut /> Sign out of console
@@ -237,6 +242,8 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ChangePasswordDialog open={changingPassword} onOpenChange={setChangingPassword} />
     </>
   );
 }

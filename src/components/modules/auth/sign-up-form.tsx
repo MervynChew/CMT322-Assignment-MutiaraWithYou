@@ -10,20 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { signUp } from "@/lib/actions/auth";
 import { destinationFor } from "@/lib/auth/redirect";
-import { cn } from "@/lib/utils";
 import { fieldErrors, signUpSchema } from "@/lib/validation/auth";
-import { FormAlert } from "./form-alert";
+import { FieldError, FormAlert } from "./form-alert";
 import { authInput, PasswordChecklist, PasswordInput, RuleItem } from "./password-fields";
 
 type Errors = Partial<Record<"name" | "email" | "phone" | "password" | "confirm", string>>;
-
-function FieldError({ children }: { children?: string }) {
-  return (
-    <div className={cn("grid transition-[grid-template-rows,opacity] duration-300", children ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}>
-      <p className="overflow-hidden text-xs text-rose-600">{children}</p>
-    </div>
-  );
-}
 
 export function SignUpForm() {
   const router = useRouter();

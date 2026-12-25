@@ -1,6 +1,15 @@
 import { CircleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+/** A small red message under one form box. It slides open when there is a message. */
+export function FieldError({ children }: { children?: string }) {
+  return (
+    <div className={cn("grid transition-[grid-template-rows,opacity] duration-300", children ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}>
+      <p className="overflow-hidden text-xs text-rose-600">{children}</p>
+    </div>
+  );
+}
+
 /** A red message for a problem with the whole form (not one box). It slides open when there is a message. */
 export function FormAlert({ children }: { children?: string | null }) {
   return (
