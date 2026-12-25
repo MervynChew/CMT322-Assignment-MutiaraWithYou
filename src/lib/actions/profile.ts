@@ -1,12 +1,15 @@
 "use server";
 
 import { profileEditor } from "@/lib/auth/admin-access";
+import { authLogLine, passwordChangeError, type PasswordField } from "@/lib/auth/messages";
 import { getAdminCheck } from "@/lib/data/admin";
 import { createClient } from "@/lib/supabase/server";
+import { passwordChangeSchema } from "@/lib/validation/auth";
 import { profileUpdateSchema, toProfileRow } from "@/lib/validation/profile";
 
 /**
- * Saves changes to the signed-in person's own profile (name and phone), for citizens and admins.
+ * Changes to the signed-in person's own account, for citizens and admins: name and phone
+ * (saved in our `profiles` table) and the password (kept by Supabase Auth).
  * Next.js checks that each call comes from our own site. We still check everything again here,
  * because anyone can call a Server Action without our form.
  */
@@ -54,4 +57,47 @@ export async function updateProfile(input: unknown): Promise<ProfileResult> {
   // No row came back: the database refused the change (for example, the session has just ended).
   if (!data) return NOT_SAVED;
   return { ok: true, name: data.full_name, phone: data.phone ?? "" };
+}
+
+/** On success: whether Supabase also signed out this person's other devices. */
+export type PasswordResult = { ok: true; otherDevicesSignedOut: boolean } | { ok: false; error: string; field?: PasswordField };
+
+export async function changePassword(input: unknown): Promise<PasswordResult> {
+  // 1. Who is asking? The same check as for name and phone: a guest is refused, and an admin
+  //    must have passed the 6-digit code step.
+  const { viewer, access } = await getAdminCheck();
+  const editor = profileEditor(viewer, access);
+  if ("error" in editor) return { ok: false, error: editor.error };
+
+  // 2. Check the input on the server, even though the form checked it already.
+  const parsed = passwordChangeSchema.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const field = issue?.path[0];
+    return {
+      ok: false,
+      error: issue?.message ?? "Check the form and try again.",
+      field: field === "currentPassword" || field === "newPassword" ? field : undefined,
+    };
+  }
+
+  // 3. Ask Supabase to change it. Supabase checks the current password itself (the dashboard
+  //    setting "Require current password when updating"), so a stolen login cookie alone is not
+  //    enough to lock someone out. The password is never saved or logged by us.
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({
+    password: parsed.data.newPassword,
+    current_password: parsed.data.currentPassword,
+  });
+  if (error) {
+    console.error(authLogLine("password-change", error));
+    const { message, field } = passwordChangeError(error);
+    return { ok: false, error: message, field };
+  }
+
+  // 4. Sign out every other device (another phone, a shared computer). Anyone who knew the old
+  //    password is pushed out. "others" keeps this browser signed in.
+  const { error: othersError } = await supabase.auth.signOut({ scope: "others" });
+  if (othersError) console.error(authLogLine("sign-out", othersError));
+  return { ok: true, otherDevicesSignedOut: !othersError };
 }

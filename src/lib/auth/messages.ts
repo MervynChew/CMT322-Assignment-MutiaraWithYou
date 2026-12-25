@@ -13,7 +13,10 @@ function unreachable(error: AuthErrorLike) {
  * One plain line for the server log (the terminal, or Vercel's logs), so the team can see why
  * a login failed. It leaves out Supabase's own text, which can contain the person's email.
  */
-export function authLogLine(action: "sign-in" | "sign-up" | "sign-out" | "two-factor", error: AuthErrorLike): string {
+export function authLogLine(
+  action: "sign-in" | "sign-up" | "sign-out" | "two-factor" | "password-change",
+  error: AuthErrorLike,
+): string {
   return `[auth] ${action} failed: code=${error.code ?? "none"} status=${error.status ?? "none"} name=${error.name ?? "none"}`;
 }
 
@@ -65,6 +68,42 @@ export function authErrorMessage(action: "sign-in" | "sign-up", error: AuthError
       return "Use a real email address.";
     default:
       return "We couldn't create your account. Try again.";
+  }
+}
+
+/** The boxes of the change-password form. The "type it again" box is checked only in the browser. */
+export type PasswordField = "currentPassword" | "newPassword";
+
+/**
+ * Turns a Supabase error from changing the password into a short message, and the form box it
+ * belongs under (none means the whole form). The codes come from Supabase Auth's PUT /user.
+ */
+export function passwordChangeError(error: AuthErrorLike): { message: string; field?: PasswordField } {
+  if (unreachable(error)) return { message: OFFLINE };
+  switch (error.code) {
+    case "over_request_rate_limit":
+      return { message: TOO_MANY };
+    case "current_password_invalid":
+      return { message: "Your current password is wrong.", field: "currentPassword" };
+    case "current_password_required":
+      return { message: "Enter your current password.", field: "currentPassword" };
+    case "same_password":
+      return { message: "Choose a new password that is different from your current one.", field: "newPassword" };
+    case "weak_password":
+      return { message: "Choose a stronger password that meets every rule.", field: "newPassword" };
+    case "insufficient_aal": // an admin whose login has not passed the 6-digit code step
+      return { message: "Finish two-step sign-in first, then try again." };
+    case "reauthentication_needed":
+    case "reauth_nonce_missing":
+    case "reauthentication_not_valid":
+      // "Secure password change" is on in the Supabase dashboard. It emails a code, and our email
+      // sending is not set up yet, so that setting must stay off for now.
+      return { message: "Changing your password needs an email code, which we can't send yet. Please tell the Mutiara team." };
+    case "session_not_found":
+    case "session_expired":
+      return { message: "Your session has ended. Sign in again to change your password." };
+    default:
+      return { message: "We couldn't change your password. Try again." };
   }
 }
 

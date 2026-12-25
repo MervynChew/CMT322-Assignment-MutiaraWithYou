@@ -8,6 +8,7 @@ import {
   ChevronRight,
   FileWarning,
   Info,
+  KeyRound,
   LoaderCircle,
   LocateFixed,
   LogOut,
@@ -36,6 +37,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AuthGate } from "@/components/shared/auth-gate";
+import { ChangePasswordDialog } from "@/components/modules/auth/change-password-dialog";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
 import { updateProfile } from "@/lib/actions/profile";
 import { cn } from "@/lib/utils";
@@ -463,6 +465,7 @@ function ProfileContent() {
   const user = useCurrentUser();
   const signOut = useSignOut();
   const [editing, setEditing] = useState<EditKey | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -480,6 +483,7 @@ function ProfileContent() {
               trailing={<span className="shrink-0 text-xs text-slate-400">Can&apos;t change yet</span>}
             />
             <Row icon={Phone} tone="emerald" title="Phone number" subtitle={formatPhone(user.phone) || "Not added"} onClick={() => setEditing("phone")} />
+            <Row icon={KeyRound} tone="indigo" title="Password" subtitle="Change your password" onClick={() => setChangingPassword(true)} />
           </Group>
 
           <Notifications user={user} onAddPhone={() => setEditing("phone")} />
@@ -502,6 +506,7 @@ function ProfileContent() {
       </div>
 
       <EditDialog field={editing} user={user} onClose={() => setEditing(null)} />
+      <ChangePasswordDialog open={changingPassword} onOpenChange={setChangingPassword} />
     </div>
   );
 }
