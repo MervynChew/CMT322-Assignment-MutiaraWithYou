@@ -1,5 +1,5 @@
 /** The parts of a Supabase Auth error we look at. */
-type AuthErrorLike = { code?: string; name?: string; status?: number };
+export type AuthErrorLike = { code?: string; name?: string; status?: number };
 
 const OFFLINE = "We can't reach the login service. Try again in a minute.";
 const TOO_MANY = "Too many tries. Wait a few minutes, then try again.";
@@ -14,7 +14,7 @@ function unreachable(error: AuthErrorLike) {
  * a login failed. It leaves out Supabase's own text, which can contain the person's email.
  */
 export function authLogLine(
-  action: "sign-in" | "sign-up" | "sign-out" | "two-factor" | "password-change",
+  action: "sign-in" | "sign-up" | "sign-out" | "two-factor" | "password-change" | "password-check",
   error: AuthErrorLike,
 ): string {
   return `[auth] ${action} failed: code=${error.code ?? "none"} status=${error.status ?? "none"} name=${error.name ?? "none"}`;
@@ -83,7 +83,8 @@ export function passwordChangeError(error: AuthErrorLike): { message: string; fi
   switch (error.code) {
     case "over_request_rate_limit":
       return { message: TOO_MANY };
-    case "current_password_invalid":
+    case "current_password_invalid": // Supabase's own check (the dashboard setting)
+    case "invalid_credentials": // our own check, which signs in again (src/lib/auth/current-password.ts)
       return { message: "Your current password is wrong.", field: "currentPassword" };
     case "current_password_required":
       return { message: "Enter your current password.", field: "currentPassword" };

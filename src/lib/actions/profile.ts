@@ -1,8 +1,10 @@
 "use server";
 
 import { profileEditor } from "@/lib/auth/admin-access";
+import { checkBeforePasswordChange } from "@/lib/auth/current-password";
 import { authLogLine, passwordChangeError, type PasswordField } from "@/lib/auth/messages";
 import { getAdminCheck } from "@/lib/data/admin";
+import { createPasswordCheckClient } from "@/lib/supabase/password-check";
 import { createClient } from "@/lib/supabase/server";
 import { passwordChangeSchema } from "@/lib/validation/auth";
 import { profileUpdateSchema, toProfileRow } from "@/lib/validation/profile";
@@ -81,9 +83,19 @@ export async function changePassword(input: unknown): Promise<PasswordResult> {
     };
   }
 
-  // 3. Ask Supabase to change it. Supabase checks the current password itself (the dashboard
-  //    setting "Require current password when updating"), so a stolen login cookie alone is not
-  //    enough to lock someone out. The password is never saved or logged by us.
+  // 3. First: is the current password right? Only then: is the new one the same as it?
+  //    We check the current password ourselves, so a stolen login cookie alone is not enough to lock
+  //    someone out: we sign in once more with it, on a separate client that keeps nothing, so the
+  //    person's own login is untouched. This works even if the Supabase dashboard setting is off.
+  //    The email comes from Supabase Auth (getUser, in step 1), never from the browser.
+  const email = viewer.role === "guest" ? "" : viewer.email;
+  if (!email) return { ok: false, error: "We couldn't change your password. Try again." };
+  const problem = await checkBeforePasswordChange(createPasswordCheckClient().auth, email, parsed.data);
+  if (problem) return { ok: false, error: problem.message, field: problem.field };
+
+  // 4. Ask Supabase to change it. We send the current password too, so Supabase checks it again
+  //    when the setting "Require current password when updating" is on: two locks, not one.
+  //    The password is never saved or logged by us.
   const supabase = await createClient();
   const { error } = await supabase.auth.updateUser({
     password: parsed.data.newPassword,
@@ -95,7 +107,7 @@ export async function changePassword(input: unknown): Promise<PasswordResult> {
     return { ok: false, error: message, field };
   }
 
-  // 4. Sign out every other device (another phone, a shared computer). Anyone who knew the old
+  // 5. Sign out every other device (another phone, a shared computer). Anyone who knew the old
   //    password is pushed out. "others" keeps this browser signed in.
   const { error: othersError } = await supabase.auth.signOut({ scope: "others" });
   if (othersError) console.error(authLogLine("sign-out", othersError));
