@@ -1,0 +1,135 @@
+import { describe, expect, test } from "bun:test";
+import type { NotificationResult } from "@/lib/actions/profile";
+import { createNotificationSaver, OFFLINE } from "@/lib/notification-saver";
+import type { Notifications } from "@/lib/types";
+import { NOTIFICATION_DEFAULTS } from "@/lib/validation/notifications";
+
+type Key = keyof Notifications;
+
+/** A server answer we release by hand, so a test can choose which answer comes back first. */
+function later() {
+  let release!: (result: NotificationResult) => void;
+  let crash!: () => void;
+  const promise = new Promise<NotificationResult>((resolve, reject) => {
+    release = resolve;
+    crash = () => reject(new Error("network down"));
+  });
+  return { promise, release, crash };
+}
+
+const saved = (change: Partial<Notifications>): NotificationResult => ({ ok: true, notifications: { ...NOTIFICATION_DEFAULTS, ...change } });
+
+/** A saver with fake parts: it records what the screen showed and every error message. */
+function setup(answers: Promise<NotificationResult>[]) {
+  const shown: [Key, boolean][] = [];
+  const errors: string[] = [];
+  const sent: { key: Key; value: boolean }[] = [];
+  const save = createNotificationSaver({
+    show: (key, value) => shown.push([key, value]),
+    save: (change) => {
+      sent.push(change);
+      const answer = answers.shift();
+      if (!answer) throw new Error("the test gave no answer for this save");
+      return answer;
+    },
+    fail: (message) => errors.push(message),
+  });
+  return { save, shown, errors, sent };
+}
+
+describe("createNotificationSaver", () => {
+  test("the switch moves at once, before the server answers", () => {
+    const answer = later();
+    const { save, shown, sent } = setup([answer.promise]);
+    void save("sms", true);
+    expect(shown).toEqual([["sms", true]]);
+    expect(sent).toEqual([{ key: "sms", value: true }]);
+  });
+
+  test("a saved switch shows what the database now holds", async () => {
+    const { save, shown, errors } = setup([Promise.resolve(saved({ sms: true }))]);
+    expect(await save("sms", true)).toBe(true);
+    expect(shown.at(-1)).toEqual(["sms", true]);
+    expect(errors).toEqual([]);
+  });
+
+  test("a refused save flips the switch back and says why", async () => {
+    const { save, shown, errors } = setup([Promise.resolve({ ok: false, error: "Add a phone number first." })]);
+    expect(await save("sms", true)).toBe(false);
+    expect(shown).toEqual([
+      ["sms", true],
+      ["sms", false],
+    ]);
+    expect(errors).toEqual(["Add a phone number first."]);
+  });
+
+  test("no connection flips the switch back with a friendly message", async () => {
+    const answer = later();
+    const { save, shown, errors } = setup([answer.promise]);
+    const done = save("email", false);
+    answer.crash();
+    expect(await done).toBe(false);
+    expect(shown).toEqual([
+      ["email", false],
+      ["email", true],
+    ]);
+    expect(errors).toEqual([OFFLINE]);
+  });
+
+  test("two quick taps: the last tap wins, even when the first answer comes back last", async () => {
+    const first = later();
+    const second = later();
+    const { save, shown, errors } = setup([first.promise, second.promise]);
+    const tapOn = save("whatsapp", true);
+    const tapOff = save("whatsapp", false);
+    second.release(saved({ whatsapp: false }));
+    expect(await tapOff).toBe(true);
+    first.release(saved({ whatsapp: true }));
+    // The older answer is ignored, so the switch stays where the person left it.
+    expect(await tapOn).toBe(false);
+    expect(shown.at(-1)).toEqual(["whatsapp", false]);
+    expect(errors).toEqual([]);
+  });
+
+  test("two quick taps answered in order: the switch does not jump back in between", async () => {
+    const first = later();
+    const second = later();
+    const { save, shown } = setup([first.promise, second.promise]);
+    const tapOn = save("whatsapp", true);
+    const tapOff = save("whatsapp", false);
+    first.release(saved({ whatsapp: true }));
+    await tapOn;
+    expect(shown.at(-1)).toEqual(["whatsapp", false]);
+    second.release(saved({ whatsapp: false }));
+    await tapOff;
+    expect(shown.at(-1)).toEqual(["whatsapp", false]);
+  });
+
+  test("an older tap that failed shows no error once a newer tap is in charge", async () => {
+    const first = later();
+    const second = later();
+    const { save, errors } = setup([first.promise, second.promise]);
+    const tapOn = save("sms", true);
+    const tapOff = save("sms", false);
+    first.release({ ok: false, error: "We couldn't save that setting. Try again." });
+    second.release(saved({ sms: false }));
+    await Promise.all([tapOn, tapOff]);
+    expect(errors).toEqual([]);
+  });
+
+  test("a tap on one switch never changes another switch", async () => {
+    const email = later();
+    const sms = later();
+    const { save, shown } = setup([email.promise, sms.promise]);
+    const tapEmail = save("email", false);
+    const tapSms = save("sms", true);
+    // The email answer still holds the old SMS value; only email may be updated from it.
+    email.release(saved({ email: false, sms: false }));
+    sms.release(saved({ email: false, sms: true }));
+    expect(await Promise.all([tapEmail, tapSms])).toEqual([true, true]);
+    expect(shown.filter(([key]) => key === "sms")).toEqual([
+      ["sms", true],
+      ["sms", true],
+    ]);
+  });
+});

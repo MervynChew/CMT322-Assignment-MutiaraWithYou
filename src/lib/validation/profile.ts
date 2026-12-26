@@ -18,10 +18,19 @@ export const profileUpdateSchema = z
 export type ProfileUpdateInput = z.input<typeof profileUpdateSchema>;
 export type ProfileUpdate = z.output<typeof profileUpdateSchema>;
 
-/** The `profiles` columns to change. A field that was not sent is left out, so it stays as it is. */
-export function toProfileRow(change: ProfileUpdate): { full_name?: string; phone?: string | null } {
-  const row: { full_name?: string; phone?: string | null } = {};
+type ProfileRow = { full_name?: string; phone?: string | null; notify_whatsapp?: false; notify_sms?: false };
+
+/**
+ * The `profiles` columns to change. A field that was not sent is left out, so it stays as it is.
+ * Removing the phone also turns WhatsApp and SMS off in the same save: they need a number.
+ */
+export function toProfileRow(change: ProfileUpdate): ProfileRow {
+  const row: ProfileRow = {};
   if (change.name !== undefined) row.full_name = change.name;
   if (change.phone !== undefined) row.phone = change.phone;
+  if (change.phone === null) {
+    row.notify_whatsapp = false;
+    row.notify_sms = false;
+  }
   return row;
 }
