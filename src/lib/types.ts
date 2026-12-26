@@ -72,6 +72,16 @@ export type ClosureSegment = {
   modes?: TravelMode[];
 };
 
+/**
+ * The way round a roadblock, drawn by an admin along real roads (see src/lib/detour.ts).
+ * `roads` are the road names in driving order, for "via A → B".
+ */
+export type DetourRoute = {
+  path: LatLng[];
+  roads: string[];
+  lengthM: number;
+};
+
 /** Daily closure window in 24h "HH:mm" format, e.g. 08:00 – 17:00. */
 export type DailyWindow = { start: string; end: string };
 
@@ -95,7 +105,10 @@ export type Roadblock = LatLng & {
   /** Closed stretches drawn on the map (one roadblock can span several roads). */
   segments?: ClosureSegment[];
   description: string;
+  /** The admin's detour note, in words (may be empty). */
   detour: string;
+  /** The detour drawn on the map, if one was drawn. */
+  detourRoute?: DetourRoute;
   image: string;
   lastUpdated: string; // ISO
 };

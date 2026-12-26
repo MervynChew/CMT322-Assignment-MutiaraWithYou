@@ -3,13 +3,14 @@
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useId, useMemo, useRef, useState } from "react";
-import { ArrowDownUp, ArrowLeft, ChevronRight, CircleCheck, MapPin, Route, Search, TrainFront, X } from "lucide-react";
+import { ArrowDownUp, ArrowLeft, ChevronRight, ChevronUp, CircleCheck, MapPin, Route, Search, Signpost, TrainFront, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { AREAS, PLACES, stationByCode } from "@/lib/mock-data";
 import { circleBounds, formatDistance, haversine, suggestRoutes } from "@/lib/geo";
 import { CLOSURE_TYPES, closureTypeOf, type ClosureTypeId } from "@/lib/closure-type";
+import { detourFocusPoints, detourLabel, showsDetour } from "@/lib/detour";
 import type { LatLng, Place, Roadblock } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useStableCallback } from "@/hooks/use-stable-callback";
@@ -34,7 +35,14 @@ export function MapSkeleton() {
   );
 }
 
-type Panel = "route" | "roadblock" | null;
+/**
+ * Which panel is open. "detour" is for phones: the roadblock card steps aside so the whole
+ * detour can be seen, and a small bar at the bottom brings the card back.
+ */
+type Panel = "route" | "roadblock" | "detour" | null;
+
+/** From this width the roadblock card is a side panel (see SlideOver); below it, a bottom sheet. */
+const SIDE_PANEL_PX = 768;
 type Mode = "search" | "route";
 
 /** The place shown with its radius while searching: a searched place, a followed area or a station. */
@@ -267,7 +275,7 @@ export function MapExplorer() {
       setMode("search");
       setShown(t.shown);
       setRadiusM(DEFAULT_RADIUS[t.shown.kind]);
-      if (panel === "roadblock") setPanel(null);
+      if (panel === "roadblock" || panel === "detour") setPanel(null);
     } else if (params.get("mode") === "route") {
       setMode("route");
     }
@@ -299,13 +307,16 @@ export function MapExplorer() {
 
   const routes = useMemo(() => suggestRoutes(routeStops, roadblocks), [routeStops, roadblocks]);
   const selectedRoadblock = allRoadblocks.find((r) => r.id === selectedRoadblockId) ?? null;
+  /** The detour drawn on the map right now: the open roadblock's, while it is in force. */
+  const openDetour =
+    (panel === "roadblock" || panel === "detour") && selectedRoadblock && showsDetour(selectedRoadblock) ? selectedRoadblock.detourRoute : undefined;
 
   /* ---------- Search mode ---------- */
 
   function showPlace(p: Place) {
     const next: Shown = { lat: p.lat, lng: p.lng, label: p.name, sub: placeSub(p), kind: "area", placeId: p.id };
     setShown(next);
-    if (panel === "roadblock") setPanel(null);
+    if (panel === "roadblock" || panel === "detour") setPanel(null);
     fitCircle(next, radiusM, `place-${p.id}-${nextFocusId()}`);
   }
 
@@ -323,7 +334,7 @@ export function MapExplorer() {
     setTo(null);
     setRouteStops([]);
     setMode("route");
-    if (panel === "roadblock") setPanel(null);
+    if (panel === "roadblock" || panel === "detour") setPanel(null);
   }
 
   function exitRoute() {
@@ -372,8 +383,28 @@ export function MapExplorer() {
     if (!rb) return;
     setSelectedRoadblockId(id);
     setPanel("roadblock");
-    setFocus({ kind: "point", at: rb, zoom: 16, key: `rb-${id}-${nextFocusId()}` });
+    // On a wide screen the card sits beside the map, so there is room to show the whole detour at once.
+    // On a phone the card covers the lower half, so it just centres the pin (as before).
+    if (showsDetour(rb) && window.innerWidth >= SIDE_PANEL_PX) {
+      setFocus({ kind: "bounds", points: detourFocusPoints(rb), key: `rb-${id}-${nextFocusId()}`, padTopLeft: cardPadding(), maxZoom: 17 });
+    } else {
+      setFocus({ kind: "point", at: rb, zoom: 16, key: `rb-${id}-${nextFocusId()}` });
+    }
   });
+
+  /** "Show on map" on the card: the closure and its whole detour. On a phone the card steps aside. */
+  function showDetour() {
+    const rb = selectedRoadblock;
+    if (!rb || !showsDetour(rb)) return;
+    const key = `detour-${rb.id}-${nextFocusId()}`;
+    if (window.innerWidth >= SIDE_PANEL_PX) {
+      setFocus({ kind: "bounds", points: detourFocusPoints(rb), key, padTopLeft: cardPadding(), maxZoom: 17 });
+      return;
+    }
+    setPanel("detour");
+    // Keep clear of the search card at the top, and the detour bar and tab bar at the bottom.
+    setFocus({ kind: "bounds", points: detourFocusPoints(rb), key, padTopLeft: cardPadding(), padBottomRight: [24, 190], maxZoom: 17 });
+  }
 
   const selectRoute = useStableCallback((id: string) => {
     setSelectedRouteId(id);
@@ -398,10 +429,10 @@ export function MapExplorer() {
         stops={mapStops}
         routes={routes}
         selectedRouteId={selectedRouteId}
-        selectedRoadblockId={panel === "roadblock" ? selectedRoadblockId : null}
+        selectedRoadblockId={panel === "roadblock" || panel === "detour" ? selectedRoadblockId : null}
         focus={focus}
         highlight={highlight}
-        panelOpen={panel !== null}
+        panelOpen={panel !== null && panel !== "detour"}
         now={now}
         onRoadblockClick={openRoadblock}
         onRouteClick={clickRoute}
@@ -607,6 +638,7 @@ export function MapExplorer() {
           <li className="flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-[repeating-linear-gradient(90deg,#f59e0b_0_6px,transparent_6px_9px)]" /> Lane blocked</li>
           <li className="flex items-center gap-1.5"><span className="h-1 w-5 rounded-full bg-blue-800" /> Mutiara LRT</li>
           {highlight && <li className="flex items-center gap-1.5"><span className="size-3 rounded-full border-2 border-dashed border-sky-600 bg-sky-100" /> Area around {highlight.label}</li>}
+          {openDetour && <li className="flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-emerald-600" /> Detour (for the open roadblock)</li>}
         </ul>
       </div>
 
@@ -624,7 +656,31 @@ export function MapExplorer() {
         roadblock={selectedRoadblock}
         now={now}
         onClose={() => setPanel(routeStops.length >= 2 && routes.length ? "route" : null)}
+        onShowDetour={showDetour}
       />
+
+      {/* Phones, after "Show on map": the detour's roads, and a way back to the card */}
+      {panel === "detour" && selectedRoadblock && openDetour && (
+        <div className="fixed inset-x-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-[900] flex items-center gap-2 rounded-2xl bg-white/95 p-2 shadow-2xl ring-1 ring-black/5 md:right-3 md:bottom-6 md:left-auto md:w-[420px]">
+          <button type="button" onClick={() => setPanel("roadblock")} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <Signpost className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">Detour {detourLabel(openDetour.roads)}</span>
+              <span className="block truncate text-xs text-slate-500">
+                Round {selectedRoadblock.road} · {formatDistance(openDetour.lengthM)}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-blue-700">
+              Details <ChevronUp className="size-4" />
+            </span>
+          </button>
+          <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => setPanel(null)} aria-label="Close detour">
+            <X />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

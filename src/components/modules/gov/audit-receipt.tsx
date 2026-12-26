@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { cn } from "@/lib/utils";
 import { ADMIN_USER_ID, AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
 import { formatDistance } from "@/lib/geo";
+import { detourChange } from "@/lib/detour";
 import { formatPeriod, formatShortDate, formatWindow } from "@/lib/time";
 import { CLOSURE_TYPES, closureTypeOf } from "@/lib/closure-type";
 import { effectiveModes, modesLabel } from "@/components/shared/travel-modes";
@@ -41,6 +42,8 @@ function diff(before: Roadblock, after: Roadblock): string[] {
   if (before.lat !== after.lat || before.lng !== after.lng) out.push("Pin moved");
   if (JSON.stringify(before.segments ?? []) !== JSON.stringify(after.segments ?? []))
     out.push(segmentSummary(after) ?? "Drawn stretches cleared");
+  const detour = detourChange(before.detourRoute, after.detourRoute);
+  if (detour) out.push(detour);
   if (before.areaId !== after.areaId) out.push(`Area → ${AREAS.find((a) => a.id === after.areaId)?.name}`);
   if (before.description !== after.description || before.detour !== after.detour) out.push("Notes updated");
   return out.length ? out : ["No field changes"];
@@ -49,6 +52,8 @@ function diff(before: Roadblock, after: Roadblock): string[] {
 function line(c: PendingChange) {
   const name = c.roadblock.road;
   const closure = c.roadblock.closure === "full" ? "full" : "partial";
+  // A new roadblock with a detour lists it too ("Detour drawn: via A → B (1.6 km)").
+  const drawnDetour = detourChange(undefined, c.roadblock.detourRoute);
   if (c.kind === "add")
     return {
       sign: "+",
@@ -59,6 +64,7 @@ function line(c: PendingChange) {
         formatWindow(c.roadblock.dailyWindow),
         c.roadblock.status === "scheduled" ? `Starts ${formatShortDate(c.roadblock.startDate)}` : "Active immediately",
         segmentSummary(c.roadblock) ?? "Pin only (nothing drawn)",
+        ...(drawnDetour ? [drawnDetour] : []),
       ],
     };
   if (c.kind === "remove")

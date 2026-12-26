@@ -8,7 +8,9 @@ import type { LatLng, Roadblock } from "@/lib/types";
 import { BaseLayers, FocusController, PENANG_CENTER, type MapFocus } from "./base-layers";
 import { placeIcon, roadblockIcon, stopIcon } from "./pins";
 import { SegmentLines } from "./segment-lines";
+import { DetourLine } from "./detour-line";
 import { StableMap } from "./stable-map";
+import { showsDetour } from "@/lib/detour";
 import { effectiveModes, modesLabel } from "@/components/shared/travel-modes";
 
 /** A place opened from a link (a followed area or a station), marked so it's easy to spot. */
@@ -101,6 +103,9 @@ function LiveMap({
           pathOptions={{ color: "#dc2626", weight: 2, fillColor: "#ef4444", fillOpacity: 0.1, dashArray: "4 6" }}
         />
       )}
+
+      {/* The open roadblock's detour, under its closed stretches so the closure stays on top */}
+      {selected?.detourRoute && showsDetour(selected) && <DetourLine route={selected.detourRoute} />}
 
       {/* Drawn closure stretches under the pins */}
       {roadblocks.map((rb) => (

@@ -32,6 +32,17 @@ export function profileEditor(viewer: Viewer, access: AdminAccess): { id: string
   return { id: viewer.id };
 }
 
+/**
+ * Who may use the admin's map tools (for example, snapping a click to a road). Only an admin who
+ * typed the 6-digit code in this session. The answer is a message to show, or null when allowed.
+ */
+export function adminToolProblem(viewer: Viewer, access: AdminAccess): string | null {
+  if (viewer.role === "guest") return "Your session has ended. Sign in again.";
+  if (viewer.role !== "admin") return "Only admins can draw on the map.";
+  if (access !== "ok") return "Finish two-step sign-in first, then try again.";
+  return null;
+}
+
 /** One finished authenticator app setup. */
 export type VerifiedTotp = { id: string; createdAt: string };
 

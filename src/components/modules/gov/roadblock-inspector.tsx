@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArchiveRestore, Check, CircleCheck, Crosshair, History, Repeat2, Spline, TrafficCone, Trash2, X } from "lucide-react";
+import { ArchiveRestore, Check, CircleCheck, Crosshair, History, Repeat2, Signpost, Spline, TrafficCone, Trash2, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,12 +12,14 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
 import { formatDistance, segmentReach } from "@/lib/geo";
+import { detourLabel, detourProblem } from "@/lib/detour";
 import { CLOSURE_TYPES, closureTypeOf } from "@/lib/closure-type";
 import { formatDate, formatPeriod, formatWindow } from "@/lib/time";
 import { useMinuteNow } from "@/hooks/use-now";
 import type { ArchivedRoadblock, ClosureSegment, ClosureType, Roadblock, TravelMode } from "@/lib/types";
 import { ModePicker, modesLabel, segmentModes } from "@/components/shared/travel-modes";
 import { CLOSURE_PRESETS, RADIUS_MAX, RADIUS_MIN, type ClosurePreset } from "./closure-presets";
+import type { DrawKind } from "./editor-map";
 
 const RADIUS_PRESETS = [100, 250, 500, 1000];
 /** "Completed", the last construction phase. */
@@ -28,7 +30,7 @@ const LAST_PHASE = CONSTRUCTION_PHASES.length - 1;
  * drawn stretches). They live on the canvas draft so the map updates as soon
  * as they change; the panel mirrors them from there.
  */
-const LIVE_FIELDS = ["lat", "lng", "segments", "modes", "radiusM", "closure", "status", "dailyWindow", "startDate", "endDate"] as const;
+const LIVE_FIELDS = ["lat", "lng", "segments", "detourRoute", "modes", "radiusM", "closure", "status", "dailyWindow", "startDate", "endDate"] as const;
 
 const toDateInput = (iso: string) => {
   const d = new Date(iso);
@@ -54,6 +56,8 @@ export function RoadblockInspector({
   onLocateSegment,
   onRemoveSegment,
   onToggleSegmentKind,
+  onShowDetour,
+  onRemoveDetour,
   onModesChange,
   onSegmentModesChange,
   onRadiusChange,
@@ -73,12 +77,15 @@ export function RoadblockInspector({
   onMarkDone: (rb: Roadblock) => void;
   onRestore: (rb: Roadblock) => void;
   onLocate: (rb: Roadblock) => void;
-  /** Kind of segment currently being drawn on the canvas, if any. */
-  drawingKind: ClosureType | null;
-  onDraw: (kind: ClosureType) => void;
+  /** What is being drawn on the canvas, if anything: a closed stretch or the detour. */
+  drawingKind: DrawKind | null;
+  onDraw: (kind: DrawKind) => void;
   onLocateSegment: (seg: ClosureSegment) => void;
   onRemoveSegment: (id: string) => void;
   onToggleSegmentKind: (id: string) => void;
+  /** Fits the map to the closure and its detour. */
+  onShowDetour: () => void;
+  onRemoveDetour: () => void;
   /** Blocked traffic lives on the canvas draft, so the drawing toolbar and this panel stay in sync. */
   onModesChange: (modes: TravelMode[]) => void;
   onSegmentModesChange: (id: string, modes: TravelMode[]) => void;
@@ -104,6 +111,9 @@ export function RoadblockInspector({
     setError(null);
   }
   const segments = form.segments ?? [];
+  const detourRoute = form.detourRoute;
+  /** Shown under the detour, and stops Save, e.g. after a full block was drawn on the detour's road. */
+  const detourIssue = detourProblem(form);
   const derivedClosure: ClosureType | null = segments.length ? (segments.some((x) => x.kind === "full") ? "full" : "partial") : null;
   const type = closureTypeOf(form);
   /** Furthest any drawn stretch reaches from the pin: the blocked zone can't be smaller. */
@@ -161,7 +171,12 @@ export function RoadblockInspector({
   /** The form as a roadblock, or null (with the error shown) when it isn't valid yet. */
   function validated(): Roadblock | null {
     const problem =
-      form.road.trim().length < 3 ? "Enter the road name." : form.endDate < form.startDate ? "End date must be after the start date." : null;
+      form.road.trim().length < 3
+        ? "Enter the road name."
+        : form.endDate < form.startDate
+          ? "End date must be after the start date."
+          : // A detour must never send drivers onto a road this roadblock closes.
+            detourProblem(form);
     setError(problem);
     if (problem) return null;
     // With drawn segments, the overall closure follows them (any full block makes it full).
@@ -356,6 +371,61 @@ export function RoadblockInspector({
           </div>
 
           <div className="rounded-2xl border border-slate-200 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-xs text-slate-500">Detour</Label>
+              <span className="text-xs text-slate-400">{detourRoute ? formatDistance(detourRoute.lengthM) : "Not drawn"}</span>
+            </div>
+            {detourRoute && (
+              <div className="mt-2 flex items-center gap-2 rounded-xl bg-emerald-50 p-2 text-xs">
+                <span aria-hidden className="h-1.5 w-6 shrink-0 rounded-full bg-emerald-600" />
+                <button type="button" onClick={onShowDetour} className="min-w-0 flex-1 text-left hover:text-blue-700" title="Show on map">
+                  <span className="block truncate font-medium text-emerald-950">{detourLabel(detourRoute.roads)}</span>
+                  <span className="text-emerald-800">Way round · {formatDistance(detourRoute.lengthM)}</span>
+                </button>
+                <Button variant="ghost" size="icon-xs" className="rounded-full hover:text-destructive" aria-label="Delete the detour" onClick={onRemoveDetour}>
+                  <X />
+                </Button>
+              </div>
+            )}
+            {detourIssue && (
+              <p className="mt-2 flex gap-1.5 rounded-xl bg-amber-50 p-2 text-xs leading-snug text-amber-950 ring-1 ring-amber-200">
+                <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0 text-amber-600" />
+                {detourIssue}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => onDraw("detour")}
+              aria-pressed={drawingKind === "detour"}
+              className={cn(
+                "mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-medium transition",
+                drawingKind === "detour"
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-dashed border-slate-300 text-slate-700 hover:border-slate-400 hover:bg-slate-50",
+              )}
+            >
+              <Signpost className={cn("size-3.5", drawingKind === "detour" ? "text-white" : "text-emerald-600")} />
+              {drawingKind === "detour" ? "Drawing…" : detourRoute ? "Redraw detour" : "Draw detour"}
+            </button>
+            <p className="mt-1.5 text-xs leading-snug text-slate-500">
+              Click along the roads drivers should take instead, with a point at every bend and turn: from where they leave the
+              closed road to where they join it again.
+            </p>
+            <div className="mt-3 grid gap-1.5">
+              <Label htmlFor="ins-detour" className="text-xs text-slate-500">
+                Detour note (optional)
+              </Label>
+              <Input
+                id="ins-detour"
+                value={form.detour}
+                onChange={(e) => set("detour", e.target.value)}
+                placeholder="e.g. Expect delays at peak hours"
+                className="h-9 rounded-xl"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 p-3">
             <div className="mb-1 flex items-center justify-between gap-2">
               <Label className="text-xs text-slate-500">{segments.length ? "Default for new stretches" : "Who is blocked?"}</Label>
               <span className="truncate text-xs text-slate-400">{modesLabel(form.modes)}</span>
@@ -533,10 +603,6 @@ export function RoadblockInspector({
           <div className="grid gap-1.5">
             <Label htmlFor="ins-desc" className="text-xs text-slate-500">Description</Label>
             <Textarea id="ins-desc" rows={2} value={form.description} onChange={(e) => set("description", e.target.value)} className="rounded-xl" />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="ins-detour" className="text-xs text-slate-500">Detour advice</Label>
-            <Input id="ins-detour" value={form.detour} onChange={(e) => set("detour", e.target.value)} className="h-9 rounded-xl" />
           </div>
           <p className="font-mono text-xs text-slate-400">
             {form.lat.toFixed(5)}, {form.lng.toFixed(5)} · drag the pin to reposition (saved with this roadblock)

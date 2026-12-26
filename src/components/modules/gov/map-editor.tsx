@@ -15,6 +15,7 @@ import {
   MousePointer2,
   Navigation,
   ReceiptText,
+  Signpost,
   Spline,
   Undo2,
   X,
@@ -27,19 +28,23 @@ import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/mock-data";
 import { formatDistance, haversine, segmentReach } from "@/lib/geo";
 import { CLOSURE_TYPES, syncClosure, type ClosureTypeId } from "@/lib/closure-type";
+import { compactPath, dominantRoad, MAX_SEGMENT_M, type RoadPiece } from "@/lib/road-snap";
+import { snapRoadPoint, traceRoadPiece } from "@/lib/actions/road";
 import {
-  compactPath,
-  dominantRoad,
-  MAX_SEGMENT_M,
-  RoadSnapError,
-  snapToRoad,
-  traceAlongRoad,
-} from "@/lib/road-snap";
-import type { ArchivedRoadblock, ClosureSegment, ClosureType, LatLng, PendingChange, Roadblock, TravelMode } from "@/lib/types";
+  DETOUR_REACH_M,
+  detourFocusPoints,
+  detourLabel,
+  detourLengthProblem,
+  detourReach,
+  detourReachProblem,
+  detourRoadNames,
+  usesClosedRoad,
+} from "@/lib/detour";
+import type { ArchivedRoadblock, ClosureSegment, DetourRoute, LatLng, PendingChange, Roadblock, TravelMode } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { applyPending, newRoadblockId, newSegmentId, takesDown, useStore } from "@/store/useStore";
 import type { MapFocus } from "@/components/modules/map/base-layers";
-import type { DrawPreview, EditorLayers, RejectFlash } from "./editor-map";
+import type { DrawKind, DrawPreview, EditorLayers, RejectFlash } from "./editor-map";
 import { AuditReceipt } from "./audit-receipt";
 import { AnnouncementQueue } from "./announcement-queue";
 import { PastRoadblocks } from "./past-roadblocks";
@@ -48,15 +53,6 @@ import { blankRoadblock, CLOSURE_PRESETS, RADIUS_MAX, type ClosurePreset } from 
 /** Snapping to a road may land a few metres past the circle; allow that much. */
 const ZONE_TOLERANCE_M = 12;
 
-/** Two opposite corners of the square around a roadblock's blocked zone (for fitting the map to it). */
-function zoneCorners(rb: Roadblock): LatLng[] {
-  const dLat = rb.radiusM / 110_540;
-  const dLng = rb.radiusM / (111_320 * Math.cos((rb.lat * Math.PI) / 180));
-  return [
-    { lat: rb.lat + dLat, lng: rb.lng + dLng },
-    { lat: rb.lat - dLat, lng: rb.lng - dLng },
-  ];
-}
 import { RoadblockInspector } from "./roadblock-inspector";
 import { ModePicker, modesLabel } from "@/components/shared/travel-modes";
 
@@ -67,12 +63,33 @@ const EditorMap = dynamic(() => import("./editor-map"), {
 
 type Tool = "select" | ClosurePreset["id"];
 
-/** Drawing state: the preview, what is needed to undo a point, and who the new stretch blocks. */
-type Drawing = DrawPreview & { legs: LatLng[][]; legLengths: number[]; roads: string[]; modes: TravelMode[] };
+/**
+ * Drawing state: the clicked points, and one road piece (the road as it really runs) between each
+ * point and the next, so `legs[i]` joins `points[i]` to `points[i + 1]`. Also the road under the
+ * first point (for "via A → B" and the stretch's name), and who the new stretch blocks.
+ */
+type Drawing = DrawPreview & { modes: TravelMode[]; firstRoad: string; legs: RoadPiece[] };
 
-const DRAW_KINDS: { kind: ClosureType; label: string; hint: string; swatch: string }[] = [
-  { kind: "full", label: "Full block", hint: "Trace a fully closed stretch", swatch: "bg-red-600" },
-  { kind: "partial", label: "Partial block", hint: "Trace a lane closure", swatch: "bg-amber-500" },
+/** The whole line so far: the road pieces joined end to end. Each piece starts where the last one ended. */
+function drawnPath(points: LatLng[], legs: RoadPiece[]): LatLng[] {
+  if (!legs.length) return points.slice(0, 1);
+  return legs.flatMap((leg, i) => (i === 0 ? leg.path : leg.path.slice(1)));
+}
+
+/** The road names along the line, in order. */
+function drawnRoads(d: Drawing): string[] {
+  return [d.firstRoad, ...d.legs.flatMap((leg) => leg.roads)];
+}
+
+/** The length along the road, not in a straight line. */
+function drawnLength(d: Drawing): number {
+  return d.legs.reduce((sum, leg) => sum + leg.lengthM, 0);
+}
+
+const DRAW_KINDS: { kind: DrawKind; label: string; hint: string; swatch: string; icon: typeof Spline }[] = [
+  { kind: "full", label: "Full block", hint: "Trace a fully closed stretch", swatch: "bg-red-600", icon: Spline },
+  { kind: "partial", label: "Partial block", hint: "Trace a lane closure", swatch: "bg-amber-500", icon: Spline },
+  { kind: "detour", label: "Detour", hint: "Trace the way round", swatch: "bg-emerald-600", icon: Signpost },
 ];
 
 export function MapEditor() {
@@ -190,10 +207,10 @@ export function MapEditor() {
     if (rb) openRoadblock(rb, pending.some((c) => c.kind === "add" && c.roadblock.id === id));
   }
 
-  /** Zooms to a roadblock and its drawn stretches. */
+  /** Zooms to a roadblock, its drawn stretches and its detour. */
   function revealOnMap(rb: Roadblock, key: string) {
-    const segPoints = rb.segments?.flatMap((s) => s.path) ?? [];
-    if (segPoints.length) setFocus({ kind: "bounds", points: [rb, ...segPoints], key: `${key}-${rb.id}-${Date.now()}` });
+    const points = [...(rb.segments?.flatMap((s) => s.path) ?? []), ...(rb.detourRoute?.path ?? [])];
+    if (points.length) setFocus({ kind: "bounds", points: [rb, ...points], key: `${key}-${rb.id}-${Date.now()}`, maxZoom: 17 });
     else flyTo(rb);
   }
 
@@ -219,6 +236,14 @@ export function MapEditor() {
    * grows to cover them, and a move that would need more than the limit is undone.
    */
   function movedWithinZone(rb: Roadblock, at: LatLng): Roadblock | null {
+    // The detour must stay within 2 km of the pin, wherever the pin goes.
+    const detourFar = rb.detourRoute ? detourReach(at, rb.detourRoute.path) : 0;
+    if (detourFar > DETOUR_REACH_M) {
+      toast.error("Pin is too far from its detour", {
+        description: `The detour would be ${formatDistance(detourFar)} away, beyond the ${formatDistance(DETOUR_REACH_M)} limit. Move the pin closer, or redraw the detour.`,
+      });
+      return null;
+    }
     const reach = segmentReach(at, rb.segments);
     if (reach <= rb.radiusM) return { ...rb, ...at };
     const radiusM = Math.ceil(reach / 10) * 10;
@@ -270,15 +295,14 @@ export function MapEditor() {
 
   /* ---------- Drawing closure segments ---------- */
 
-  function startDraw(kind: ClosureType) {
+  function startDraw(kind: DrawKind) {
     if (!canDraw) {
       toast("Place or open a roadblock first", { description: "Segments are drawn for the roadblock open in the inspector." });
       return;
     }
     setTool("select");
-    setDrawing({ kind, points: [], path: [], busy: false, legs: [], legLengths: [], roads: [], modes: draft?.modes ?? ["car", "motorcycle"] });
-    // Zoom so the whole blocked zone is in view: that's where the drawing has to go.
-    if (draft) setFocus({ kind: "bounds", points: zoneCorners(draft), key: `zone-${draft.id}-${Date.now()}` });
+    // The map stays exactly where the admin put it: drawing never zooms or moves the map.
+    setDrawing({ kind, points: [], path: [], busy: false, firstRoad: "", legs: [], modes: draft?.modes ?? ["car", "motorcycle"] });
   }
 
   function rejectAt(at: LatLng, message: string) {
@@ -302,65 +326,103 @@ export function MapEditor() {
     });
   }
 
+  /**
+   * Adds one clicked point to the drawing (a closed stretch or the detour). Two checks on our server:
+   *  1. The click must be on a road, not on a building or open land. It moves onto the middle of the road.
+   *  2. The line from the last point follows that road, with its bends, so it never crosses buildings.
+   *     If the road does not go directly from the last point to this one, the click is refused and
+   *     the admin clicks the turn in between. So the admin decides the way, and the line stays on the road.
+   */
   async function addDrawPoint(at: LatLng) {
     if (!drawing || drawing.busy || !draft) return;
-    // Every drawing belongs to its roadblock: it must stay inside the roadblock's radius.
-    const radius = draft.radiusM;
-    const clickDist = haversine(at, draft);
-    if (clickDist > radius) {
-      rejectOutside(at, clickDist);
-      return;
-    }
     const current = drawing;
+    const detour = current.kind === "detour";
+    // A closure must stay inside the blocked zone (the blue circle); a detour within 2 km of the pin.
+    const allowed = (p: LatLng) => haversine(p, draft) <= (detour ? DETOUR_REACH_M : draft.radiusM + ZONE_TOLERANCE_M);
+    if (detour) {
+      const tooFar = detourReachProblem(draft, [at]);
+      if (tooFar) return rejectAt(at, tooFar);
+    } else {
+      const clickDist = haversine(at, draft);
+      if (clickDist > draft.radiusM) return rejectOutside(at, clickDist);
+    }
     setDrawing({ ...current, busy: true });
+    /** Stops here: the point is refused with a message, and the drawing is unchanged. */
+    const refuse = (message: string) => {
+      setDrawing((d) => d && { ...d, busy: false });
+      rejectAt(at, message);
+    };
     try {
-      const snap = await snapToRoad(at);
-      // Snapping can pull the point onto a road just outside the circle.
-      const snapDist = haversine(snap.point, draft);
-      if (snapDist > radius + ZONE_TOLERANCE_M) {
+      // 1. Is the click on a road? Our server asks the road map service.
+      const snapped = await snapRoadPoint(at);
+      if (!snapped.ok) return refuse(snapped.message);
+      const snap = snapped.value;
+      // Moving the click onto the middle of the road can take it just outside the allowed area.
+      if (!allowed(snap.point)) {
+        if (detour) return refuse(detourReachProblem(draft, [snap.point]) ?? "That road is too far from the pin.");
         setDrawing((d) => d && { ...d, busy: false });
-        rejectOutside(snap.point, snapDist, "The nearest road");
-        return;
+        return rejectOutside(snap.point, haversine(snap.point, draft), "The nearest road");
       }
       const last = current.points[current.points.length - 1];
       if (!last) {
-        setDrawing((d) => d && { ...d, busy: false, points: [snap.point], path: [snap.point], roads: snap.road ? [snap.road] : [] });
+        setDrawing((d) => d && { ...d, busy: false, points: [snap.point], path: [snap.point], firstRoad: snap.road });
         return;
       }
-      if (haversine(last, snap.point) < 6) {
+      // A second click on the same spot adds nothing.
+      if (haversine(last, snap.point) < 3) {
         setDrawing((d) => d && { ...d, busy: false });
         return;
       }
-      // Alternatives let a click that snapped across a divider join the previous point on its own carriageway.
-      const leg = await traceAlongRoad(last, snap.point, snap.alternatives.filter((p) => haversine(p, draft) <= radius + ZONE_TOLERANCE_M));
-      // The road between the two points may bend out of the zone even when both ends are inside.
-      const legReach = segmentReach(draft, [leg]);
-      if (legReach > radius + ZONE_TOLERANCE_M) {
-        setDrawing((d) => d && { ...d, busy: false });
-        rejectOutside(at, legReach, "The road between those points");
-        return;
-      }
-      const total = current.legLengths.reduce((a, b) => a + b, 0) + leg.lengthM;
-      if (total > MAX_SEGMENT_M) {
-        throw new RoadSnapError("too-long", `One segment can cover at most ${formatDistance(MAX_SEGMENT_M)}. Finish this one and draw another.`);
+      // 2. How does the road run from the last point to this one? Refused if it doesn't go there directly.
+      const traced = await traceRoadPiece({ from: last, to: snap.point, alternatives: snap.alternatives.filter(allowed) });
+      if (!traced.ok) return refuse(traced.message);
+      const piece = traced.value;
+      const total = drawnLength(current) + piece.lengthM;
+      if (detour) {
+        const problem =
+          detourReachProblem(draft, piece.path) ??
+          detourLengthProblem(total) ??
+          // The whole detour so far, so two short bits on a closed road add up.
+          (usesClosedRoad([...current.path, ...piece.path], draft.segments)
+            ? "That way uses a road this roadblock fully closes. Click on another road, so the detour goes round the closure."
+            : null);
+        if (problem) return refuse(problem);
+      } else {
+        // The road between the two points may bend out of the zone even when both ends are inside.
+        const reach = segmentReach(draft, [piece]);
+        if (reach > draft.radiusM + ZONE_TOLERANCE_M) {
+          setDrawing((d) => d && { ...d, busy: false });
+          return rejectOutside(at, reach, "The road between those points");
+        }
+        if (total > MAX_SEGMENT_M) {
+          return refuse(`One segment can cover at most ${formatDistance(MAX_SEGMENT_M)}. Finish this one and draw another.`);
+        }
       }
       setDrawing((d) => {
         if (!d) return d;
-        const legs = [...d.legs, leg.path];
-        return {
-          ...d,
-          busy: false,
-          points: [...d.points, leg.end],
-          legs,
-          legLengths: [...d.legLengths, leg.lengthM],
-          roads: [...d.roads, ...leg.roads],
-          path: [d.points[0], ...legs.flat()],
-        };
+        const points = [...d.points, piece.end];
+        const legs = [...d.legs, piece];
+        return { ...d, busy: false, points, legs, path: drawnPath(points, legs) };
       });
-    } catch (e) {
-      setDrawing((d) => d && { ...d, busy: false });
-      rejectAt(at, e instanceof Error ? e.message : "Couldn't snap that point to a road.");
+    } catch {
+      // Our own server could not be reached (for example, the internet dropped).
+      refuse("Couldn't reach our server. Check your connection and click again.");
     }
+  }
+
+  function finishDetour() {
+    if (!drawing || drawing.busy || !draft) return;
+    const detourRoute: DetourRoute = {
+      path: compactPath(drawing.path),
+      roads: detourRoadNames(drawnRoads(drawing)),
+      lengthM: Math.round(drawnLength(drawing)),
+    };
+    const redrawn = !!draft.detourRoute;
+    changeDraft((d) => ({ ...d, detourRoute }));
+    setDrawing(null);
+    toast.success(redrawn ? "Detour redrawn" : "Detour drawn", {
+      description: `${detourLabel(detourRoute.roads)} · ${formatDistance(detourRoute.lengthM)}. Save the roadblock to add it to the receipt.`,
+    });
   }
 
   function undoPoint() {
@@ -368,22 +430,26 @@ export function MapEditor() {
       if (!d || d.busy || !d.points.length) return d;
       const points = d.points.slice(0, -1);
       const legs = d.legs.slice(0, -1);
-      return { ...d, points, legs, legLengths: d.legLengths.slice(0, -1), path: points.length ? [points[0], ...legs.flat()] : [] };
+      return { ...d, points, legs, path: drawnPath(points, legs) };
     });
   }
 
   function finishDraw() {
     if (!drawing || drawing.busy || !draft) return;
     if (drawing.points.length < 2) {
-      toast("Click at least two points along the road", { description: "The line follows the road between your points." });
+      toast("Click at least two points along the road", { description: "Add a point at every corner or turn. The line follows the road between your points." });
+      return;
+    }
+    if (drawing.kind === "detour") {
+      finishDetour();
       return;
     }
     const segment: ClosureSegment = {
       id: newSegmentId(),
       kind: drawing.kind,
-      road: dominantRoad(drawing.roads),
+      road: dominantRoad(drawnRoads(drawing)),
       path: compactPath(drawing.path),
-      lengthM: Math.round(drawing.legLengths.reduce((a, b) => a + b, 0)),
+      lengthM: Math.round(drawnLength(drawing)),
       modes: drawing.modes,
     };
     // A full stretch closes the road all day, so it ends any daily hours (see syncClosure).
@@ -395,6 +461,11 @@ export function MapEditor() {
         ? `${formatDistance(segment.lengthM)}. A full block closes the road all day, so this is now a full closure without daily hours.`
         : `${formatDistance(segment.lengthM)} · blocks ${modesLabel(drawing.modes).toLowerCase()}. Save the roadblock to add it to the receipt.`,
     });
+    if (segment.kind === "full" && draft.detourRoute && usesClosedRoad(draft.detourRoute.path, [segment])) {
+      toast.warning("The detour now uses this closed stretch", {
+        description: "Redraw the detour before saving, so drivers are not sent onto a closed road.",
+      });
+    }
   }
 
   /** Every change to the open roadblock's closure goes through here, so its type stays consistent (see syncClosure). */
@@ -409,7 +480,24 @@ export function MapEditor() {
   /* ---------- Rendering ---------- */
 
   const inspectorOpen = draft !== null;
-  const drawLength = drawing ? drawing.legLengths.reduce((a, b) => a + b, 0) : 0;
+  const drawLength = drawing ? drawnLength(drawing) : 0;
+  const drawLook = drawing ? DRAW_KINDS.find((k) => k.kind === drawing.kind) : undefined;
+  /** The second line of the drawing toolbar: what to do next. */
+  const drawHint = !drawing
+    ? ""
+    : drawing.busy
+      ? "Finding the road between your points…"
+      : drawing.kind === "detour"
+        ? drawing.points.length === 0
+          ? "Click the road where drivers leave the closed road"
+          : drawing.points.length === 1
+            ? "Click further along the way round. At a corner or turn, click the corner too"
+            : `${detourLabel(detourRoadNames(drawnRoads(drawing)))} · Enter or click the last point to finish`
+        : drawing.points.length === 0
+          ? `Click a road inside the blue circle (${formatDistance(draft?.radiusM ?? 0)}) where the closure starts`
+          : drawing.points.length === 1
+            ? "Click further along the road. At a corner or turn, click the corner too"
+            : `${dominantRoad(drawnRoads(drawing))} · Enter or click the last point to finish`;
 
   const toolButton = (t: { id: Tool; label: string; hint: string; icon: typeof MousePointer2; swatch: string }) => {
     const active = tool === t.id && !drawing;
@@ -468,7 +556,7 @@ export function MapEditor() {
             )}
           >
             <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg text-white", d.swatch)}>
-              <Spline className="size-4" />
+              <d.icon className="size-4" />
             </span>
             {enlarged && (
               <span className="min-w-0">
@@ -628,26 +716,18 @@ export function MapEditor() {
           >
             <div className="w-full max-w-xl rounded-2xl bg-slate-900/95 p-2 text-white shadow-2xl ring-1 ring-white/10">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", drawing.kind === "full" ? "bg-red-600" : "bg-amber-500")}>
-                  {drawing.busy ? <LoaderCircle className="size-4 animate-spin" /> : <Spline className="size-4" />}
+                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", drawLook?.swatch)}>
+                  {drawing.busy ? <LoaderCircle className="size-4 animate-spin" /> : drawLook && <drawLook.icon className="size-4" />}
                 </span>
                 <div className="min-w-0 flex-1 text-sm leading-tight">
                   <p className="font-semibold">
-                    Drawing {drawing.kind === "full" ? "full" : "partial"} block
+                    {drawing.kind === "detour" ? "Drawing detour" : `Drawing ${drawing.kind} block`}
                     <span className="ml-1.5 font-normal text-slate-400">
                       {drawing.points.length} point{drawing.points.length === 1 ? "" : "s"}
                       {drawLength > 0 && ` · ${formatDistance(drawLength)}`}
                     </span>
                   </p>
-                  <p className="truncate text-xs text-slate-400">
-                    {drawing.busy
-                      ? "Snapping to the road…"
-                      : drawing.points.length === 0
-                        ? `Click a road inside the blue circle (${formatDistance(draft?.radiusM ?? 0)}) where the closure starts`
-                        : drawing.points.length === 1
-                          ? "Click further along the road; the line follows the street"
-                          : `${dominantRoad(drawing.roads)} · Enter or click the last point to finish`}
-                  </p>
+                  <p className="truncate text-xs text-slate-400">{drawHint}</p>
                 </div>
                 <div className="flex gap-1">
                   <Button size="sm" variant="ghost" className="h-8 rounded-full text-slate-200 hover:bg-white/10 hover:text-white" disabled={!drawing.points.length || drawing.busy} onClick={undoPoint}>
@@ -661,16 +741,19 @@ export function MapEditor() {
                   </Button>
                 </div>
               </div>
-              <div className="mt-2 flex items-center gap-2 border-t border-white/10 pt-2">
-                <span className="shrink-0 pl-1 text-xs font-semibold text-slate-300">This stretch blocks</span>
-                <ModePicker
-                  dark
-                  label="Who this stretch blocks"
-                  value={drawing.modes}
-                  onChange={(modes) => setDrawing((d) => d && { ...d, modes })}
-                  className="flex-1 [&>button]:flex-row [&>button]:justify-center [&>button]:py-1.5"
-                />
-              </div>
+              {/* A detour blocks nobody, so it has no "who it blocks" row. */}
+              {drawing.kind !== "detour" && (
+                <div className="mt-2 flex items-center gap-2 border-t border-white/10 pt-2">
+                  <span className="shrink-0 pl-1 text-xs font-semibold text-slate-300">This stretch blocks</span>
+                  <ModePicker
+                    dark
+                    label="Who this stretch blocks"
+                    value={drawing.modes}
+                    onChange={(modes) => setDrawing((d) => d && { ...d, modes })}
+                    className="flex-1 [&>button]:flex-row [&>button]:justify-center [&>button]:py-1.5"
+                  />
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -731,6 +814,11 @@ export function MapEditor() {
               onDraw={(kind) => (drawing?.kind === kind ? setDrawing(null) : startDraw(kind))}
               onLocateSegment={(seg) => setFocus({ kind: "bounds", points: seg.path, key: `seg-${seg.id}-${Date.now()}` })}
               onRemoveSegment={(id) => updateSegments((segs) => segs.filter((s) => s.id !== id))}
+              onShowDetour={() => setFocus({ kind: "bounds", points: detourFocusPoints(draft), key: `show-detour-${draft.id}-${Date.now()}`, maxZoom: 17 })}
+              onRemoveDetour={() => {
+                changeDraft((d) => ({ ...d, detourRoute: undefined }));
+                toast("Detour deleted", { description: "Save the roadblock to add this to the receipt." });
+              }}
               onModesChange={(modes) => setDraft((d) => d && { ...d, modes })}
               onSegmentModesChange={(id, modes) => updateSegments((segs) => segs.map((s) => (s.id === id ? { ...s, modes } : s)))}
               onRadiusChange={(radiusM) => setDraft((d) => d && { ...d, radiusM })}
@@ -780,7 +868,9 @@ export function MapEditor() {
             <span className="h-3 w-px bg-slate-200" />
             <span>{pending.length} queued change{pending.length === 1 ? "" : "s"}</span>
             <span className="h-3 w-px bg-slate-200" />
-            <span>Tool: {drawing ? `Draw ${drawing.kind} block` : preset ? preset.label : "Select & move"}</span>
+            <span>
+              Tool: {drawing ? (drawing.kind === "detour" ? "Draw detour" : `Draw ${drawing.kind} block`) : preset ? preset.label : "Select & move"}
+            </span>
           </div>
         )}
       </div>

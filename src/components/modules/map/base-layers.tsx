@@ -58,6 +58,10 @@ export type MapFocus =
       key: string;
       /** Space to keep clear at the top-left, e.g. for a card floating over the map. */
       padTopLeft?: [number, number];
+      /** Space to keep clear at the bottom-right, e.g. for a bar along the bottom on phones. */
+      padBottomRight?: [number, number];
+      /** Don't zoom in further than this (a short line would otherwise fill the screen). */
+      maxZoom?: number;
     };
 
 /** Animates the map whenever `focus.key` changes (and once each time the map is shown again). */
@@ -69,7 +73,12 @@ export function FocusController({ focus, padRight = 0 }: { focus: MapFocus | nul
       map.flyTo([focus.at.lat, focus.at.lng], focus.zoom ?? 16, { duration: 0.8 });
     } else if (focus.points.length) {
       const bounds = L.latLngBounds(focus.points.map((p) => [p.lat, p.lng] as [number, number]));
-      map.flyToBounds(bounds, { paddingTopLeft: focus.padTopLeft ?? [40, 110], paddingBottomRight: [padRight + 40, 40], duration: 0.8 });
+      map.flyToBounds(bounds, {
+        paddingTopLeft: focus.padTopLeft ?? [40, 110],
+        paddingBottomRight: focus.padBottomRight ?? [padRight + 40, 40],
+        maxZoom: focus.maxZoom,
+        duration: 0.8,
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the focus key changes
   }, [focus?.key]);
