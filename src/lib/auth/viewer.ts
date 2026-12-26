@@ -10,6 +10,9 @@ const profileRowSchema = z.object({
   full_name: z.string(),
   phone: z.string().nullable(),
   role: z.enum(["public", "admin"]),
+  // When the account was made. A missing or broken date becomes null instead of failing the row,
+  // because a date must never sign someone out.
+  created_at: z.iso.datetime({ offset: true }).nullable().catch(null),
 });
 
 /** Builds the viewer from the verified login claims and the person's profiles row. */
@@ -23,6 +26,7 @@ export function toViewer(claims: unknown, profileRow: unknown): Viewer {
     name: profile.data.full_name,
     email: login.data.email ?? "",
     phone: profile.data.phone ?? "",
+    memberSince: profile.data.created_at,
   };
 }
 

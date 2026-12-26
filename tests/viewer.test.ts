@@ -4,7 +4,9 @@ import type { User } from "@/lib/types";
 
 const id = "aaaaaaaa-0000-4000-8000-000000000001";
 const claims = { sub: id, email: "aisyah@example.com" };
-const citizenRow = { full_name: "Aisyah Rahman", phone: "+60 12-345 6789", role: "public" };
+// created_at as Supabase sends it: a timestamptz with microseconds and a +00:00 offset.
+const joined = "2026-12-21T17:58:36.123456+00:00";
+const citizenRow = { full_name: "Aisyah Rahman", phone: "+60 12-345 6789", role: "public", created_at: joined };
 
 describe("toViewer", () => {
   test("no verified login means a guest", () => {
@@ -18,7 +20,22 @@ describe("toViewer", () => {
       name: "Aisyah Rahman",
       email: "aisyah@example.com",
       phone: "+60 12-345 6789",
+      memberSince: joined,
     });
+  });
+
+  test("the sign-up date comes from the profile row's created_at", () => {
+    expect(toViewer(claims, citizenRow)).toMatchObject({ memberSince: joined });
+  });
+
+  test.each([
+    ["missing", undefined],
+    ["empty", null],
+    ["unreadable", "yesterday"],
+  ])("a sign-up date that is %s never signs the person out: it just becomes null", (_label, createdAt) => {
+    const viewer = toViewer(claims, { ...citizenRow, created_at: createdAt });
+    expect(viewer.role).toBe("public");
+    expect(viewer).toMatchObject({ memberSince: null });
   });
 
   test("the role comes from the profile row, so an admin row makes an admin", () => {

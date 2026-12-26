@@ -62,7 +62,7 @@ async function loadLogin(check: LoginCheck): Promise<CheckedLogin> {
     // Row Level Security lets each person read only their own row.
     const { data: row } = await supabase
       .from("profiles")
-      .select("full_name, phone, role")
+      .select("full_name, phone, role, created_at")
       .eq("id", login.sub)
       .maybeSingle();
     const viewer = toViewer(login, row);
