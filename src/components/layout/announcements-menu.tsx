@@ -5,12 +5,17 @@ import { Megaphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AnnouncementDialog } from "@/components/shared/announcement-dialog";
-import { AnnouncementList, AnnouncementsHeader } from "@/components/modules/dashboard/announcements-sidebar";
+import { AnnouncementFeedList, AnnouncementsHeader, feedItems } from "@/components/modules/dashboard/announcements-sidebar";
+import type { AnnouncementFeed } from "@/lib/types";
 import { useStore } from "@/store/useStore";
 
-/** Navbar button that drops the announcement list down from the top bar. */
-export function AnnouncementsMenu({ className }: { className?: string }) {
-  const announcements = useStore((s) => s.announcements);
+/**
+ * Navbar button that drops the announcement list down from the top bar.
+ * The server reads the list (src/lib/data/announcements.ts); `feed` is null while it loads.
+ * Only "when did I last open this list" is kept in the browser, for the "new" badge.
+ */
+export function AnnouncementsMenu({ feed, className }: { feed: AnnouncementFeed | null; className?: string }) {
+  const announcements = feedItems(feed);
   const seenAt = useStore((s) => s.announcementsSeenAt);
   const ready = useStore((s) => s.sessionReady);
   const markSeen = useStore((s) => s.markAnnouncementsSeen);
@@ -52,9 +57,9 @@ export function AnnouncementsMenu({ className }: { className?: string }) {
           collisionPadding={12}
           className="z-[60] w-[min(26rem,calc(100vw-1.5rem))] gap-0 overflow-hidden rounded-3xl p-0 shadow-2xl shadow-blue-900/20 ring-slate-200"
         >
-          <AnnouncementsHeader count={announcements.length} className="p-4" />
-          <AnnouncementList
-            announcements={announcements}
+          <AnnouncementsHeader count={feed?.status === "ok" ? announcements.length : undefined} className="p-4" />
+          <AnnouncementFeedList
+            feed={feed}
             onOpen={(id) => {
               setOpen(false);
               setOpenId(id);

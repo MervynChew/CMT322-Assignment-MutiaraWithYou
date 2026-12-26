@@ -37,8 +37,17 @@ export function profileEditor(viewer: Viewer, access: AdminAccess): { id: string
  * typed the 6-digit code in this session. The answer is a message to show, or null when allowed.
  */
 export function adminToolProblem(viewer: Viewer, access: AdminAccess): string | null {
+  return adminOnlyProblem(viewer, access, "Only admins can draw on the map.");
+}
+
+/** Who may publish, edit and delete announcements: the same rule as the map tools. */
+export function announcementEditorProblem(viewer: Viewer, access: AdminAccess): string | null {
+  return adminOnlyProblem(viewer, access, "Only admins can change announcements.");
+}
+
+function adminOnlyProblem(viewer: Viewer, access: AdminAccess, notAdmin: string): string | null {
   if (viewer.role === "guest") return "Your session has ended. Sign in again.";
-  if (viewer.role !== "admin") return "Only admins can draw on the map.";
+  if (viewer.role !== "admin") return notAdmin;
   if (access !== "ok") return "Finish two-step sign-in first, then try again.";
   return null;
 }

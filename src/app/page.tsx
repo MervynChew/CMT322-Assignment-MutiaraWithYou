@@ -1,9 +1,16 @@
+import { Suspense } from "react";
 import { Hero } from "@/components/modules/dashboard/hero";
 import { SolutionsGrid } from "@/components/modules/dashboard/solutions-grid";
 import { Subscriptions } from "@/components/modules/dashboard/subscriptions";
 import { RoadblockFeed } from "@/components/modules/dashboard/roadblock-feed";
 import { StationLine } from "@/components/modules/dashboard/station-line";
 import { AnnouncementsSidebar } from "@/components/modules/dashboard/announcements-sidebar";
+import { getAnnouncements } from "@/lib/data/announcements";
+
+/** The announcement column, with the list read on the server from the database. */
+async function HomeAnnouncements() {
+  return <AnnouncementsSidebar feed={await getAnnouncements()} />;
+}
 
 export default function HomePage() {
   return (
@@ -15,7 +22,10 @@ export default function HomePage() {
         <StationLine />
         <RoadblockFeed />
       </div>
-      <AnnouncementsSidebar />
+      {/* Read for each visit: grey placeholders show until the list arrives. */}
+      <Suspense fallback={<AnnouncementsSidebar feed={null} />}>
+        <HomeAnnouncements />
+      </Suspense>
     </main>
   );
 }

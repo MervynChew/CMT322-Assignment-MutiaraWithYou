@@ -33,7 +33,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { AnnouncementsMenu } from "./announcements-menu";
 
 type Tab = { href: string; label: string; short?: string; icon: typeof Home; exact?: boolean };
 
@@ -287,8 +286,12 @@ function useScrolled() {
   return useSyncExternalStore(subscribeScroll, () => window.scrollY > 8, () => false);
 }
 
-/** Top bar: logo and tabs on the left, announcements and account on the right. */
-export function Navbar() {
+/**
+ * Top bar: logo and tabs on the left, announcements and account on the right.
+ * `announcements` is the announcements button, read on the server by the root layout
+ * (a client component like this one cannot read the database).
+ */
+export function Navbar({ announcements }: { announcements: React.ReactNode }) {
   const { pathname, admin, tabs, pick } = useNav();
   const activeKey = `${admin}|${tabs.find((t) => t.active)?.href ?? ""}`;
   const { listRef, pillRef } = useSlidingPill(activeKey);
@@ -375,7 +378,7 @@ export function Navbar() {
 
         <div className="ml-auto flex items-center gap-2">
           {/* Large screens show announcements beside the home page; everywhere else they open from here. */}
-          {!admin && <AnnouncementsMenu className={cn(home && "lg:hidden")} />}
+          {!admin && <div className={cn("contents", home && "lg:hidden")}>{announcements}</div>}
           <AccountButton admin={admin} />
         </div>
       </nav>

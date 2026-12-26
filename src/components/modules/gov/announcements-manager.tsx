@@ -1,21 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { CalendarDays, Eye, FileText, Megaphone, Pencil, Plus, Radio, Search, Send, Siren, Trash2 } from "lucide-react";
+import { CalendarDays, CloudOff, Eye, FileText, Loader2, Megaphone, Pencil, Plus, Radio, Search, Send, Siren, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
+import { createAnnouncement, deleteAnnouncement, updateAnnouncement } from "@/lib/actions/announcements";
 import { cn } from "@/lib/utils";
 import { formatDateTime, relativeTime } from "@/lib/time";
-import type { Announcement } from "@/lib/types";
+import type { Announcement, AnnouncementFeed } from "@/lib/types";
+import { announcementFormData } from "@/lib/validation/announcement";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useStore } from "@/store/useStore";
 import { AdminPageHeader, HeaderStat, Panel } from "./admin-shell";
-import { AnnouncementForm } from "./announcement-form";
+import { AnnouncementForm, type AnnouncementValues } from "./announcement-form";
 
 type Lifecycle = "all" | "active" | "upcoming" | "expired";
 
@@ -33,13 +35,16 @@ const LIFECYCLE_CHIP: Record<Exclude<Lifecycle, "all">, string> = {
   expired: "bg-slate-100 text-slate-400",
 };
 
-export function AnnouncementsManager() {
+/**
+ * The admin's list of announcements, read on the server from the database (`feed`).
+ * Publish, edit and delete call Server Actions (src/lib/actions/announcements.ts). After a change,
+ * the server sends the page back with the new list in the same reply, so nothing here reloads it.
+ */
+export function AnnouncementsManager({ feed }: { feed: AnnouncementFeed }) {
   const now = useMinuteNow();
-  const announcements = useStore((s) => s.announcements);
+  const announcements = feed.status === "ok" ? feed.announcements : [];
+  const loaded = feed.status === "ok";
   const queued = useStore((s) => s.pendingAnnouncements.length);
-  const addAnnouncement = useStore((s) => s.addAnnouncement);
-  const updateAnnouncement = useStore((s) => s.updateAnnouncement);
-  const removeAnnouncement = useStore((s) => s.removeAnnouncement);
 
   const [q, setQ] = useState("");
   const [priority, setPriority] = useState<"all" | Announcement["priority"]>("all");
@@ -48,6 +53,42 @@ export function AnnouncementsManager() {
   const [editing, setEditing] = useState<Announcement | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Announcement | null>(null);
+  const [removing, startRemoving] = useTransition();
+
+  async function publish(values: AnnouncementValues) {
+    const result = await createAnnouncement(announcementFormData(values));
+    if (result.ok) {
+      setComposing(false);
+      toast.success("Announcement published", { description: values.title });
+    }
+    return result;
+  }
+
+  async function saveEdit(values: AnnouncementValues) {
+    if (!editing) return;
+    // The admin took the old PDF off and did not pick a new one.
+    const removePdf = !!editing.pdfName && !values.pdfName;
+    const result = await updateAnnouncement(editing.id, announcementFormData(values, { removePdf }));
+    if (result.ok) {
+      setEditing(null);
+      toast.success("Changes saved", { description: values.title });
+    }
+    return result;
+  }
+
+  function confirmDelete() {
+    if (!deleting) return;
+    const target = deleting;
+    startRemoving(async () => {
+      const result = await deleteAnnouncement(target.id);
+      if (result.ok) {
+        setDeleting(null);
+        toast.success("Announcement deleted", { description: target.title });
+      } else {
+        toast.error("Not deleted", { description: result.message });
+      }
+    });
+  }
 
   const needle = q.trim().toLowerCase();
   const rows = announcements.filter(
@@ -67,9 +108,15 @@ export function AnnouncementsManager() {
         description="Everything here shows on the public dashboard."
         stats={
           <>
-            <HeaderStat icon={Megaphone} value={announcements.length} label="published" />
-            <HeaderStat icon={Radio} value={activeNow} label="active now" tone="bg-emerald-400 text-emerald-950" />
-            <HeaderStat icon={Siren} value={announcements.filter((a) => a.priority === "urgent").length} label="urgent" tone="bg-red-400 text-red-950" />
+            {/* "–" when the list could not be read, never a made-up 0. */}
+            <HeaderStat icon={Megaphone} value={loaded ? announcements.length : "–"} label="published" />
+            <HeaderStat icon={Radio} value={loaded ? activeNow : "–"} label="active now" tone="bg-emerald-400 text-emerald-950" />
+            <HeaderStat
+              icon={Siren}
+              value={loaded ? announcements.filter((a) => a.priority === "urgent").length : "–"}
+              label="urgent"
+              tone="bg-red-400 text-red-950"
+            />
           </>
         }
         actions={
@@ -155,7 +202,16 @@ export function AnnouncementsManager() {
                 </li>
               );
             })}
-            {rows.length === 0 && <li className="p-12 text-center text-sm text-slate-500">No announcements match these filters.</li>}
+            {!loaded && (
+              <li role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-amber-900">
+                <CloudOff className="size-4" /> Announcements can&apos;t be loaded right now. Refresh in a minute.
+              </li>
+            )}
+            {loaded && rows.length === 0 && (
+              <li className="p-12 text-center text-sm text-slate-500">
+                {announcements.length ? "No announcements match these filters." : "No announcements yet."}
+              </li>
+            )}
           </ul>
         </Panel>
       </div>
@@ -172,11 +228,7 @@ export function AnnouncementsManager() {
             submitLabel="Publish now"
             submitIcon={<Send />}
             onCancel={() => setComposing(false)}
-            onSubmit={(v) => {
-              addAnnouncement(v);
-              setComposing(false);
-              toast.success("Announcement published");
-            }}
+            onSubmit={publish}
           />
         </DialogContent>
       </Dialog>
@@ -195,11 +247,7 @@ export function AnnouncementsManager() {
               initial={editing}
               submitLabel="Save changes"
               onCancel={() => setEditing(null)}
-              onSubmit={(v) => {
-                updateAnnouncement(editing.id, v);
-                setEditing(null);
-                toast.success("Announcement updated");
-              }}
+              onSubmit={saveEdit}
             />
           )}
         </DialogContent>
@@ -214,18 +262,10 @@ export function AnnouncementsManager() {
           </DialogHeader>
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <Button variant="ghost" className="rounded-full">Cancel</Button>
+              <Button variant="ghost" className="rounded-full" disabled={removing}>Cancel</Button>
             </DialogClose>
-            <Button
-              variant="destructive"
-              className="rounded-full"
-              onClick={() => {
-                if (deleting) removeAnnouncement(deleting.id);
-                setDeleting(null);
-                toast("Announcement deleted");
-              }}
-            >
-              <Trash2 /> Delete
+            <Button variant="destructive" className="rounded-full" onClick={confirmDelete} disabled={removing}>
+              {removing ? <Loader2 className="animate-spin" /> : <Trash2 />} {removing ? "Deleting…" : "Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>

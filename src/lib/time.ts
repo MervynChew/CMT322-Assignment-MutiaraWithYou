@@ -23,6 +23,22 @@ export const formatNumber = (n: number) => n.toLocaleString("en-MY");
 export const formatPeriod = (start: string, end: string) =>
   `${formatShortDate(start)} – ${formatDate(end)}`;
 
+/**
+ * The start of a day in Malaysia, written as an ISO time. The database keeps announcement periods
+ * as plain days, so "2027-01-05" means 5 January in Penang, which starts at 16:00 on 4 January in UTC.
+ */
+export function malaysiaMidnight(day: string): string {
+  return new Date(`${day}T00:00:00+08:00`).toISOString();
+}
+
+const fmtDayParts = new Intl.DateTimeFormat("en-MY", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: APP_TIME_ZONE });
+
+/** The other way: an ISO time → the day it falls on in Malaysia, as "YYYY-MM-DD" (what a date box holds). */
+export function malaysiaDay(iso: string): string {
+  const part = (type: string) => fmtDayParts.formatToParts(new Date(iso)).find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 /** "08:00" → "8:00 AM" */
 export function formatClock(hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number);

@@ -1,25 +1,29 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { FileUp, X } from "lucide-react";
+import { FileUp, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { malaysiaDay, malaysiaMidnight } from "@/lib/time";
 import type { Announcement } from "@/lib/types";
+import { ANNOUNCEMENT_PDF_MAX_BYTES, type AnnouncementDraft } from "@/lib/validation/announcement";
 
-export type AnnouncementValues = Pick<Announcement, "title" | "body" | "priority" | "periodStart" | "periodEnd" | "pdfName" | "pdfUrl">;
+/** What the form gives back: the draft, plus the PDF name and link so it can be previewed. */
+export type AnnouncementValues = AnnouncementDraft & Pick<Announcement, "pdfName" | "pdfUrl">;
 
-const toInput = (iso?: string) => {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-const toIso = (v: string) => (v ? new Date(`${v}T00:00:00`).toISOString() : undefined);
+/** What saving said. A problem shows on the form and keeps what was typed; ok (or nothing) clears it. */
+export type AnnouncementSaveResult = { ok: true } | { ok: false; message: string; field?: string };
+
+// Date boxes hold "YYYY-MM-DD". The day is always read in Malaysia time, whatever time zone the
+// admin's computer uses, so the day picked is the day saved.
+const toInput = (iso?: string) => (iso ? malaysiaDay(iso) : "");
+const toIso = (v: string) => (v ? malaysiaMidnight(v) : undefined);
+const FIELDS_WITH_A_SPOT = ["title", "body", "period", "pdf"];
 
 /** Title, details, period, priority and PDF attachment. Shared by the Post queue and the Announcements page. */
 export function AnnouncementForm({
@@ -33,7 +37,7 @@ export function AnnouncementForm({
   initial?: Partial<AnnouncementValues>;
   submitLabel: string;
   submitIcon?: React.ReactNode;
-  onSubmit: (values: AnnouncementValues) => void;
+  onSubmit: (values: AnnouncementValues) => void | Promise<AnnouncementSaveResult | void>;
   onCancel?: () => void;
   idPrefix?: string;
 }) {
@@ -42,11 +46,12 @@ export function AnnouncementForm({
   const [effective, setEffective] = useState(toInput(initial?.periodStart));
   const [periodEnd, setPeriodEnd] = useState(toInput(initial?.periodEnd));
   const [priority, setPriority] = useState<Announcement["priority"]>(initial?.priority ?? "info");
-  const [pdf, setPdf] = useState<{ name: string; url?: string; size?: number } | null>(
+  const [pdf, setPdf] = useState<{ name: string; url?: string; size?: number; file?: File } | null>(
     initial?.pdfName ? { name: initial.pdfName, url: initial.pdfUrl } : null,
   );
   const [dragging, setDragging] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, startSaving] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
 
   function pickPdf(files: FileList | null) {
@@ -56,8 +61,12 @@ export function AnnouncementForm({
       toast.error("Only PDF files are supported.");
       return;
     }
+    if (f.size > ANNOUNCEMENT_PDF_MAX_BYTES) {
+      toast.error("The PDF must be 4 MB or smaller.");
+      return;
+    }
     // Object URL lets the PDF be previewed in the announcement popup this session.
-    setPdf({ name: f.name, url: URL.createObjectURL(f), size: f.size });
+    setPdf({ name: f.name, url: URL.createObjectURL(f), size: f.size, file: f });
   }
 
   function submit(e: React.FormEvent) {
@@ -65,11 +74,12 @@ export function AnnouncementForm({
     const errs: Record<string, string> = {};
     if (title.trim().length < 5) errs.title = "Title needs at least 5 characters.";
     if (body.trim().length < 10) errs.body = "Add a few details.";
-    if (effective && periodEnd && periodEnd < effective) errs.period = "Period end must be after the start.";
+    if (periodEnd && !effective) errs.period = "Add the effective date too.";
+    else if (effective && periodEnd && periodEnd < effective) errs.period = "Period end must be after the start.";
     setErrors(errs);
     if (Object.keys(errs).length) return;
 
-    onSubmit({
+    const values: AnnouncementValues = {
       title: title.trim(),
       body: body.trim(),
       priority,
@@ -77,13 +87,25 @@ export function AnnouncementForm({
       periodEnd: toIso(periodEnd),
       pdfName: pdf?.name,
       pdfUrl: pdf?.url,
+      pdfFile: pdf?.file,
+    };
+    // A transition keeps "Saving…" on screen until the server has answered and the page has updated.
+    startSaving(async () => {
+      const result = await onSubmit(values);
+      if (result && !result.ok) {
+        // Keep everything that was typed, and show the server's message where it belongs.
+        const spot = result.field && FIELDS_WITH_A_SPOT.includes(result.field) ? result.field : "form";
+        setErrors({ [spot]: result.message });
+        return;
+      }
+      setErrors({});
+      setTitle("");
+      setBody("");
+      setEffective("");
+      setPeriodEnd("");
+      setPriority("info");
+      setPdf(null);
     });
-    setTitle("");
-    setBody("");
-    setEffective("");
-    setPeriodEnd("");
-    setPriority("info");
-    setPdf(null);
   }
 
   const id = (s: string) => `${idPrefix}-${s}`;
@@ -169,16 +191,23 @@ export function AnnouncementForm({
             e.target.value = "";
           }}
         />
+        {errors.pdf && <p className="text-xs text-destructive">{errors.pdf}</p>}
       </div>
+
+      {errors.form && (
+        <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+          {errors.form}
+        </p>
+      )}
 
       <div className="flex gap-2">
         {onCancel && (
-          <Button type="button" variant="ghost" className="h-10 rounded-full" onClick={onCancel}>
+          <Button type="button" variant="ghost" className="h-10 rounded-full" onClick={onCancel} disabled={saving}>
             Cancel
           </Button>
         )}
-        <Button type="submit" className="h-10 flex-1 rounded-full bg-blue-700 hover:bg-blue-800">
-          {submitIcon} {submitLabel}
+        <Button type="submit" className="h-10 flex-1 rounded-full bg-blue-700 hover:bg-blue-800" disabled={saving}>
+          {saving ? <Loader2 className="animate-spin" /> : submitIcon} {saving ? "Saving…" : submitLabel}
         </Button>
       </div>
     </form>
