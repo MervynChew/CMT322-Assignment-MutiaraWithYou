@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { adminAccess, profileEditor, qrCodeImage, verifiedTotp } from "@/lib/auth/admin-access";
 import type { Viewer } from "@/lib/types";
+import { NOTIFICATION_DEFAULTS } from "@/lib/validation/notifications";
 
 // Admins must use two-step sign-in (2FA): a password, then a 6-digit code from an authenticator app.
 // Supabase marks a session "aal1" after the password and "aal2" after the code.
@@ -105,8 +106,8 @@ describe("qrCodeImage: the QR code picture for an <img>", () => {
 });
 
 describe("profileEditor: who may change their own name and phone", () => {
-  const citizen: Viewer = { role: "public", id: "citizen-id", name: "Aisyah", email: "a@example.com", phone: "", memberSince: null };
-  const admin: Viewer = { role: "admin", id: "admin-id", name: "Ops", email: "o@example.com", phone: "", memberSince: null };
+  const citizen: Viewer = { role: "public", id: "citizen-id", name: "Aisyah", email: "a@example.com", phone: "", memberSince: null, notifications: NOTIFICATION_DEFAULTS };
+  const admin: Viewer = { role: "admin", id: "admin-id", name: "Ops", email: "o@example.com", phone: "", memberSince: null, notifications: NOTIFICATION_DEFAULTS };
 
   test("a guest is refused", () => {
     expect(profileEditor({ role: "guest" }, "not-admin")).toEqual({ error: "Your session has ended. Sign in again to change your profile." });

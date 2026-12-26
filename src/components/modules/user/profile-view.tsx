@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -49,6 +50,7 @@ import type { User } from "@/lib/types";
 import { profileUpdateSchema } from "@/lib/validation/profile";
 import { useDeviceLocation } from "@/hooks/use-device-location";
 import { useMinuteNow } from "@/hooks/use-now";
+import { useSaveNotification } from "@/hooks/use-save-notification";
 import { useCurrentUser, useStore } from "@/store/useStore";
 
 /* ---------- Building blocks ---------- */
@@ -211,7 +213,7 @@ function ProfileHeader({ user, onEdit }: { user: User; onEdit: () => void }) {
 function SmartLocations({ user }: { user: User }) {
   const roadblocks = useStore((s) => s.roadblocks);
   const toggleSubscription = useStore((s) => s.toggleSubscription);
-  const setNotification = useStore((s) => s.setNotification);
+  const saveNotification = useSaveNotification();
   const on = user.notifications.smartLocation;
   const chosen = user.subscriptions.length;
 
@@ -223,7 +225,7 @@ function SmartLocations({ user }: { user: User }) {
         title="Smart location alerts"
         subtitle={on ? `${chosen} area${chosen === 1 ? "" : "s"} followed` : "Turn on to choose your areas"}
         htmlFor="sw-smart"
-        trailing={<BigSwitch id="sw-smart" checked={on} onCheckedChange={(v) => setNotification("smartLocation", v)} />}
+        trailing={<BigSwitch id="sw-smart" checked={on} onCheckedChange={(v) => void saveNotification("smartLocation", v)} />}
       />
 
       <div className={cn("grid transition-[grid-template-rows] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]", on ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
@@ -263,7 +265,7 @@ function SmartLocations({ user }: { user: User }) {
 /* ---------- Notification channels ---------- */
 
 function Notifications({ user, onAddPhone }: { user: User; onAddPhone: () => void }) {
-  const setNotification = useStore((s) => s.setNotification);
+  const saveNotification = useSaveNotification();
   const n = user.notifications;
   const hasPhone = !!user.phone;
 
@@ -278,23 +280,23 @@ function Notifications({ user, onAddPhone }: { user: User; onAddPhone: () => voi
       <BigSwitch
         id={`sw-${key}`}
         checked={n[key]}
-        onCheckedChange={(v) => {
-          setNotification(key, v);
-          toast(v ? `${name} alerts on` : `${name} alerts off`, { description: v ? `Announcements will be sent to ${formatPhone(user.phone)}.` : undefined });
+        onCheckedChange={async (v) => {
+          // The server checks again that a phone number is saved. No message is sent yet (FR-15).
+          if (await saveNotification(key, v)) toast(v ? `${name} alerts on` : `${name} alerts off`);
         }}
       />
     );
   };
 
   return (
-    <Group title="Notifications" description="Choose how we tell you about new announcements.">
+    <Group title="Notifications" description="Choose how we tell you about new announcements. Your choice is saved now; sending starts later.">
       <Row
         icon={Mail}
         tone={n.email ? "blue" : "slate"}
         title="Email"
         subtitle={user.email}
         htmlFor="sw-email"
-        trailing={<BigSwitch id="sw-email" checked={n.email} onCheckedChange={(v) => setNotification("email", v)} />}
+        trailing={<BigSwitch id="sw-email" checked={n.email} onCheckedChange={(v) => void saveNotification("email", v)} />}
       />
       <Row
         icon={MessageCircle}
@@ -522,7 +524,33 @@ export function ProfileView() {
         "Keep your report history in one place",
       ]}
     >
-      <ProfileContent />
+      <ProfileForRole />
     </AuthGate>
+  );
+}
+
+/** Admins have their own profile page, with one alert: an email for each new citizen report. */
+function ProfileForRole() {
+  const role = useStore((s) => s.role);
+  return role === "admin" ? <AdminGoesElsewhere /> : <ProfileContent />;
+}
+
+function AdminGoesElsewhere() {
+  return (
+    <div className="mx-auto max-w-xl">
+      <Group title="You're signed in as an admin" description="Your details, password and alerts are on the admin profile.">
+        <Row
+          icon={ShieldCheck}
+          tone="blue"
+          title="Admin profile"
+          subtitle="Admins get email alerts for new citizen reports only."
+          trailing={
+            <Button asChild size="sm" className="shrink-0 rounded-full bg-blue-700 hover:bg-blue-800">
+              <Link href="/admin/profile">Open</Link>
+            </Button>
+          }
+        />
+      </Group>
+    </div>
   );
 }

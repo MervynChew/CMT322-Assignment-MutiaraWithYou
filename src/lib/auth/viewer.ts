@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { User, Viewer } from "@/lib/types";
+import { notificationsFromRow } from "@/lib/validation/notifications";
 
 export const GUEST: Viewer = { role: "guest" };
 
@@ -27,24 +28,25 @@ export function toViewer(claims: unknown, profileRow: unknown): Viewer {
     email: login.data.email ?? "",
     phone: profile.data.phone ?? "",
     memberSince: profile.data.created_at,
+    // Read on their own, so a missing or odd switch column falls back to its default.
+    notifications: notificationsFromRow(profileRow),
   };
 }
 
 /** Real Supabase accounts have UUID ids; the sample users in mock-data have short ids like "u-aisyah". */
 export const isRealAccount = (user: Pick<User, "id">) => z.uuid().safeParse(user.id).success;
 
-const NEW_ACCOUNT_NOTIFICATIONS: User["notifications"] = { email: true, whatsapp: false, sms: false, smartLocation: false };
-
 /**
  * Updates the screen's list of users for whoever is signed in now.
- * The server's name, email and phone win. Screen-only choices (areas, alert switches) are kept.
+ * The server's name, email, phone and notification switches win (they are saved in the database).
+ * Areas followed are still screen-only (step 5), so they are kept.
  * Any other real account is dropped, so the next person on this browser never sees it.
  */
 export function syncViewerUser(users: User[], viewer: Viewer): User[] {
   const kept = users.filter((u) => !isRealAccount(u) || (viewer.role !== "guest" && u.id === viewer.id));
   if (viewer.role === "guest") return kept;
 
-  const identity = { name: viewer.name, email: viewer.email, phone: viewer.phone };
-  if (kept.some((u) => u.id === viewer.id)) return kept.map((u) => (u.id === viewer.id ? { ...u, ...identity } : u));
-  return [...kept, { id: viewer.id, ...identity, subscriptions: [], notifications: { ...NEW_ACCOUNT_NOTIFICATIONS } }];
+  const saved = { name: viewer.name, email: viewer.email, phone: viewer.phone, notifications: { ...viewer.notifications } };
+  if (kept.some((u) => u.id === viewer.id)) return kept.map((u) => (u.id === viewer.id ? { ...u, ...saved } : u));
+  return [...kept, { id: viewer.id, ...saved, subscriptions: [] }];
 }

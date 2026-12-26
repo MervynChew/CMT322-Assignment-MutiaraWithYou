@@ -14,6 +14,8 @@ export type Viewer =
       phone: string;
       /** When the account was made (profiles.created_at, an ISO time), or null if unreadable. */
       memberSince: string | null;
+      /** The person's saved notification switches (columns in profiles). */
+      notifications: Notifications;
     };
 
 export type LatLng = { lat: number; lng: number };
@@ -159,15 +161,19 @@ export type User = {
   email: string;
   phone: string;
   subscriptions: string[]; // area ids
-  notifications: {
-    /** Citizens: announcement emails. Admins: an email for each new citizen report. */
-    email: boolean;
-    /** Citizens: announcements on WhatsApp (needs a phone number). */
-    whatsapp: boolean;
-    /** Citizens: announcements by SMS (needs a phone number). */
-    sms: boolean;
-    smartLocation: boolean;
-  };
+  notifications: Notifications;
+};
+
+/** Notification switches. Saved in profiles; nothing is sent yet (FR-15). */
+export type Notifications = {
+  /** Citizens: announcement emails. Admins: an email for each new citizen report. */
+  email: boolean;
+  /** Citizens only: announcements on WhatsApp. Needs a phone number; removing the phone turns it off. */
+  whatsapp: boolean;
+  /** Citizens only: announcements by SMS. Needs a phone number; removing the phone turns it off. */
+  sms: boolean;
+  /** Citizens only: alerts for the areas they follow. Only the on/off choice: a location is never saved. */
+  smartLocation: boolean;
 };
 
 /**

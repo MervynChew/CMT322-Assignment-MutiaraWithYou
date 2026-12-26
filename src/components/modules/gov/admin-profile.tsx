@@ -26,6 +26,7 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ChangePasswordDialog } from "@/components/modules/auth/change-password-dialog";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
+import { useSaveNotification } from "@/hooks/use-save-notification";
 import { updateProfile } from "@/lib/actions/profile";
 import { initialsOf } from "@/lib/initials";
 import { formatPhone } from "@/lib/phone";
@@ -49,7 +50,7 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
   const viewer = useStore((s) => s.viewer);
   const memberSince = viewer && viewer.role !== "guest" ? viewer.memberSince : null;
   const updateUser = useStore((s) => s.updateUser);
-  const setNotification = useStore((s) => s.setNotification);
+  const saveNotification = useSaveNotification();
   const signOut = useSignOut();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -85,6 +86,7 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
   // announcements don't record which admin made them. Add the counts back, counted by the database,
   // once roadblocks, announcements and reports are saved in Supabase.
 
+  // Admins get one alert only: an email for each new citizen report. The server refuses the rest.
   const prefs = [{ key: "email" as const, title: "Email me new citizen reports", desc: `An email to ${user.email} for each new report`, icon: Bell }];
 
   return (
@@ -190,11 +192,12 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
                       <span className="block text-sm font-medium">{p.title}</span>
                       <span className="block text-xs text-slate-500">{p.desc}</span>
                     </span>
-                    <Switch id={`pref-${p.key}`} checked={user.notifications[p.key]} onCheckedChange={(v) => setNotification(p.key, v)} className="data-checked:bg-blue-600" />
+                    <Switch id={`pref-${p.key}`} checked={user.notifications[p.key]} onCheckedChange={(v) => void saveNotification(p.key, v)} className="data-checked:bg-blue-600" />
                   </label>
                 </li>
               ))}
             </ul>
+            <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Your choice is saved now. Report emails start when sending is built.</p>
           </Panel>
         </div>
       </div>

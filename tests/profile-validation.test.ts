@@ -55,11 +55,20 @@ describe("profileUpdateSchema: changes to your own profile", () => {
 
 describe("toProfileRow: the database columns to change", () => {
   test("name goes to full_name and phone to phone", () => {
-    expect(toProfileRow({ name: "Aisyah", phone: null })).toEqual({ full_name: "Aisyah", phone: null });
+    expect(toProfileRow({ name: "Aisyah", phone: "012-345 6789" })).toEqual({ full_name: "Aisyah", phone: "012-345 6789" });
   });
 
   test("a field that was not sent is left out, so it stays as it is", () => {
     expect(toProfileRow({ phone: "012-345 6789" })).toEqual({ phone: "012-345 6789" });
     expect(Object.keys(toProfileRow({ name: "Aisyah" }))).toEqual(["full_name"]);
+  });
+
+  test("removing the phone also turns WhatsApp and SMS off, in the same save", () => {
+    expect(toProfileRow({ phone: null })).toEqual({ phone: null, notify_whatsapp: false, notify_sms: false });
+  });
+
+  test("changing the phone, or only the name, leaves the switches as they are", () => {
+    expect(toProfileRow({ phone: "012-345 6789" })).not.toHaveProperty("notify_sms");
+    expect(toProfileRow({ name: "Aisyah" })).not.toHaveProperty("notify_whatsapp");
   });
 });

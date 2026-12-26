@@ -8,6 +8,7 @@ import { GUEST, toViewer } from "@/lib/auth/viewer";
 import { hasAuthCookie } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import type { Viewer } from "@/lib/types";
+import { NOTIFICATION_SELECT } from "@/lib/validation/notifications";
 
 /**
  * Two ways to check the login token:
@@ -62,7 +63,7 @@ async function loadLogin(check: LoginCheck): Promise<CheckedLogin> {
     // Row Level Security lets each person read only their own row.
     const { data: row } = await supabase
       .from("profiles")
-      .select("full_name, phone, role, created_at")
+      .select(`full_name, phone, role, created_at, ${NOTIFICATION_SELECT}`)
       .eq("id", login.sub)
       .maybeSingle();
     const viewer = toViewer(login, row);
