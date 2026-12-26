@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { CalendarRange, Clock, FileWarning, Info, MapPin, Signpost, TrafficCone } from "lucide-react";
+import { CalendarRange, Clock, FileWarning, Info, Map as MapIcon, MapPin, Signpost, TrafficCone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SlideOver } from "@/components/shared/slide-over";
@@ -11,6 +11,7 @@ import { PhaseStepper } from "@/components/shared/phase-stepper";
 import { ClosureCountdown } from "@/components/shared/countdown";
 import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
 import { formatDistance } from "@/lib/geo";
+import { detourLabel, showsDetour } from "@/lib/detour";
 import { cn } from "@/lib/utils";
 import { formatDate, formatWindow, isOverdue, relativeTime } from "@/lib/time";
 import type { Roadblock } from "@/lib/types";
@@ -23,16 +24,21 @@ export function RoadblockPanel({
   open,
   now,
   onClose,
+  onShowDetour,
 }: {
   roadblock: Roadblock | null;
   open: boolean;
   now: number | null;
   onClose: () => void;
+  /** Fits the map to the closure and its detour. */
+  onShowDetour: () => void;
 }) {
   const router = useRouter();
   const reports = useStore((s) => s.reports);
   const area = AREAS.find((a) => a.id === roadblock?.areaId);
   const reportCount = roadblock ? reports.filter((r) => r.roadblockId === roadblock.id).length : 0;
+  // The drawn detour is shown only while the roadblock is in force (not once the road has reopened).
+  const detourRoute = roadblock && showsDetour(roadblock) ? roadblock.detourRoute : undefined;
 
   return (
     <SlideOver
@@ -152,9 +158,34 @@ export function RoadblockPanel({
             <p className="flex gap-2 text-slate-600">
               <Info className="mt-0.5 size-4 shrink-0 text-blue-700" /> {roadblock.description}
             </p>
-            <p className="flex gap-2 rounded-2xl bg-emerald-50 p-3 text-emerald-900">
-              <Signpost className="mt-0.5 size-4 shrink-0" /> <span><b>Detour:</b> {roadblock.detour}</span>
-            </p>
+            {(detourRoute || roadblock.detour) && (
+              <div className="flex gap-2 rounded-2xl bg-emerald-50 p-3 text-emerald-900">
+                <Signpost className="mt-0.5 size-4 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  {detourRoute ? (
+                    <>
+                      <p>
+                        <b>Detour:</b> {detourLabel(detourRoute.roads)}
+                      </p>
+                      <p className="text-xs text-emerald-800">About {formatDistance(detourRoute.lengthM)} · the green line on the map</p>
+                      {roadblock.detour && <p className="mt-1.5">{roadblock.detour}</p>}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2 h-8 rounded-full border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                        onClick={onShowDetour}
+                      >
+                        <MapIcon /> Show on map
+                      </Button>
+                    </>
+                  ) : (
+                    <p>
+                      <b>Detour:</b> {roadblock.detour}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
 
           <div className="flex items-center justify-between rounded-2xl border border-dashed border-slate-300 p-3">

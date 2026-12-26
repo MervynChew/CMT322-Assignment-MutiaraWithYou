@@ -7,18 +7,23 @@ import type { ArchivedRoadblock, ClosureType, LatLng, PendingChange, Roadblock }
 import { BaseLayers, FocusController, PENANG_CENTER, SizeInvalidator, type MapFocus } from "@/components/modules/map/base-layers";
 import { roadblockIcon } from "@/components/modules/map/pins";
 import { SegmentLines } from "@/components/modules/map/segment-lines";
+import { DETOUR_COLOR, DetourLine } from "@/components/modules/map/detour-line";
 import { StableMap } from "@/components/modules/map/stable-map";
 import { cn } from "@/lib/utils";
 import { haversine } from "@/lib/geo";
+import { DETOUR_REACH_M } from "@/lib/detour";
 import { formatShortDate } from "@/lib/time";
 import { takesDown } from "@/store/useStore";
 
 /** `completed`: finished works still on the public map. `past`: roadblocks taken off it (Past roadblocks). */
 export type EditorLayers = { line: boolean; stations: boolean; completed: boolean; past: boolean };
 
+/** What the admin can draw along roads: a closed stretch (full or partial), or the detour round it. */
+export type DrawKind = ClosureType | "detour";
+
 /** In-progress drawing shown on the canvas. */
 export type DrawPreview = {
-  kind: ClosureType;
+  kind: DrawKind;
   /** Road-snapped vertices the admin clicked. */
   points: LatLng[];
   /** Road-following path through those vertices. */
@@ -49,7 +54,7 @@ export type EditorMapProps = {
   onFinishDraw: () => void;
 };
 
-const KIND_COLOR: Record<ClosureType, string> = { full: "#dc2626", partial: "#f59e0b" };
+const KIND_COLOR: Record<DrawKind, string> = { full: "#dc2626", partial: "#f59e0b", detour: DETOUR_COLOR };
 
 function ClickCatcher({ onClick, onHover }: { onClick: (at: LatLng) => void; onHover: (at: LatLng | null) => void }) {
   useMapEvents({
@@ -101,6 +106,10 @@ export default function EditorMap({
   // Past roadblocks queued to come back are already among `roadblocks`.
   const past = archived.filter((a) => !pendingById.has(a.roadblock.id) && (layers.past || a.roadblock.id === selectedId));
   const selected = pins.find((r) => r.id === selectedId);
+  const selectedPast = past.find((a) => a.roadblock.id === selectedId)?.roadblock;
+  const drawingDetour = drawing?.kind === "detour";
+  /** Where the next click must stay: inside the blocked zone for a closure, within 2 km of the pin for a detour. */
+  const limitM = selected ? (drawingDetour ? DETOUR_REACH_M : selected.radiusM) : Infinity;
   const crosshair = placing || !!drawing;
   // While drawing, pins let clicks through so a point can be placed right next to (or under) one.
   const mapClass = cn(
@@ -131,7 +140,7 @@ export default function EditorMap({
           radius={selected.radiusM}
           interactive={false}
           pathOptions={
-            drawing
+            drawing && !drawingDetour
               ? { color: "#1d4ed8", weight: 2.5, fillColor: "#3b82f6", fillOpacity: 0.1, dashArray: "6 6" }
               : selected.segments?.length
               ? { color: "#64748b", weight: 1.5, fillColor: "#94a3b8", fillOpacity: 0.06, dashArray: "3 7" }
@@ -139,6 +148,20 @@ export default function EditorMap({
           }
         />
       )}
+
+      {/* While drawing a detour: a faint ring 2 km round the pin. The detour must stay inside it. */}
+      {selected && drawingDetour && (
+        <Circle
+          center={[selected.lat, selected.lng]}
+          radius={DETOUR_REACH_M}
+          interactive={false}
+          pathOptions={{ color: DETOUR_COLOR, weight: 1.5, opacity: 0.7, fill: false, dashArray: "2 8" }}
+        />
+      )}
+
+      {/* The open roadblock's detour (grey for a past one). Hidden while it is being redrawn. */}
+      {selected?.detourRoute && !drawingDetour && <DetourLine route={selected.detourRoute} />}
+      {selectedPast?.detourRoute && <DetourLine route={selectedPast.detourRoute} muted />}
 
       {/* Past roadblocks: grey, under everything live */}
       {past.map((a) => (
@@ -191,9 +214,9 @@ export default function EditorMap({
             <Polyline
               positions={[[last.lat, last.lng], [hover.lat, hover.lng]]}
               interactive={false}
-              // Red once the pointer leaves the blocked zone: a click there will be refused.
+              // Red once the pointer leaves the allowed area: a click there will be refused.
               pathOptions={{
-                color: selected && haversine(hover, selected) > selected.radiusM ? "#dc2626" : "#334155",
+                color: selected && haversine(hover, selected) > limitM ? "#dc2626" : "#334155",
                 weight: 2,
                 dashArray: "4 6",
                 opacity: 0.8,
