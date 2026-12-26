@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test";
-import { authLogLine, passwordChangeError } from "@/lib/auth/messages";
+import { describe, expect, spyOn, test } from "bun:test";
+import { checkBeforePasswordChange, checkCurrentPassword } from "@/lib/auth/current-password";
+import { type AuthErrorLike, authLogLine, passwordChangeError } from "@/lib/auth/messages";
 import { passwordChangeSchema } from "@/lib/validation/auth";
 
 const CURRENT = "Old-pass1";
+// Made-up test values only. Never put a real email or password in a test.
 const STRONG = "New-pass2!";
 
 /** The first problem Zod finds: which box it belongs to, and its message. */
@@ -50,11 +52,10 @@ describe("passwordChangeSchema", () => {
     });
   });
 
-  test("the new password must be different from the current one", () => {
-    expect(firstIssue({ currentPassword: STRONG, newPassword: STRONG })).toEqual({
-      field: "newPassword",
-      message: "Choose a new password that is different from your current one.",
-    });
+  test("the same password in both boxes passes the form rules: that check waits for the current password check", () => {
+    // Comparing with the typed current password means nothing until we know it is right,
+    // so checkBeforePasswordChange does it (see below), after checking the current password.
+    expect(passwordChangeSchema.safeParse({ currentPassword: STRONG, newPassword: STRONG }).success).toBe(true);
   });
 
   test("anything that is not text is refused", () => {
@@ -74,6 +75,14 @@ const TOO_MANY = "Too many tries. Wait a few minutes, then try again.";
 describe("passwordChangeError", () => {
   test("a wrong current password goes under the current password box", () => {
     expect(passwordChangeError({ code: "current_password_invalid", status: 400 })).toEqual({
+      message: "Your current password is wrong.",
+      field: "currentPassword",
+    });
+  });
+
+  test("a wrong current password from our own check goes under the current password box", () => {
+    // Our own check signs in again, and Supabase's sign-in calls a wrong password "invalid_credentials".
+    expect(passwordChangeError({ code: "invalid_credentials", status: 400 })).toEqual({
       message: "Your current password is wrong.",
       field: "currentPassword",
     });
@@ -141,4 +150,121 @@ test("the log line names the password change and leaves out any personal text", 
   expect(authLogLine("password-change", { code: "current_password_invalid", status: 400, name: "AuthApiError" })).toBe(
     "[auth] password-change failed: code=current_password_invalid status=400 name=AuthApiError",
   );
+});
+
+test("the log line names our own current password check", () => {
+  expect(authLogLine("password-check", { code: "invalid_credentials", status: 400, name: "AuthApiError" })).toBe(
+    "[auth] password-check failed: code=invalid_credentials status=400 name=AuthApiError",
+  );
+});
+
+/**
+ * A pretend Supabase "auth" part. It answers with the errors we give it and remembers each call,
+ * so the tests can see what checkCurrentPassword asked for. No network, no real account.
+ */
+function fakeAuth(signInError: AuthErrorLike | null, signOutError: AuthErrorLike | null = null) {
+  const signIns: { email: string; password: string }[] = [];
+  const signOuts: { scope: "local" }[] = [];
+  const auth = {
+    async signInWithPassword(credentials: { email: string; password: string }) {
+      signIns.push(credentials);
+      return { error: signInError };
+    },
+    async signOut(options: { scope: "local" }) {
+      signOuts.push(options);
+      return { error: signOutError };
+    },
+  };
+  return { auth, signIns, signOuts };
+}
+
+/** What Supabase's sign-in says for a wrong password. */
+const WRONG = { code: "invalid_credentials", status: 400, name: "AuthApiError" };
+const EMAIL = "aisyah@example.com";
+const TYPO = "Wrong-pass1";
+
+describe("checkCurrentPassword: our own check, so it works even if the Supabase setting is off", () => {
+  test("a wrong current password is refused, and no extra session is left to end", async () => {
+    const { auth, signIns, signOuts } = fakeAuth(WRONG);
+    expect(await checkCurrentPassword(auth, EMAIL, TYPO)).toEqual(WRONG);
+    expect(signIns).toEqual([{ email: EMAIL, password: TYPO }]);
+    expect(signOuts).toEqual([]);
+  });
+
+  test("the right current password passes, and the extra session is ended at once", async () => {
+    const { auth, signIns, signOuts } = fakeAuth(null);
+    expect(await checkCurrentPassword(auth, EMAIL, CURRENT)).toBeNull();
+    expect(signIns).toEqual([{ email: EMAIL, password: CURRENT }]);
+    // "local" ends only this extra session, never the person's real one in their browser.
+    expect(signOuts).toEqual([{ scope: "local" }]);
+  });
+
+  test("the right password still passes if ending the extra session fails, and the team sees a log line", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { auth } = fakeAuth(null, { code: "session_not_found", status: 404, name: "AuthApiError" });
+      expect(await checkCurrentPassword(auth, EMAIL, CURRENT)).toBeNull();
+      expect(logged).toHaveBeenCalledWith("[auth] sign-out failed: code=session_not_found status=404 name=AuthApiError");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("no answer from Supabase is passed on, so the person sees the offline message", async () => {
+    const offline = { name: "AuthRetryableFetchError", status: 0 };
+    const { auth, signOuts } = fakeAuth(offline);
+    const error = await checkCurrentPassword(auth, EMAIL, CURRENT);
+    expect(error).toEqual(offline);
+    expect(passwordChangeError(error!)).toEqual({ message: OFFLINE });
+    expect(signOuts).toEqual([]);
+  });
+});
+
+describe("checkBeforePasswordChange: first 'is the current password right?', only then 'is the new one the same?'", () => {
+  test("a wrong current password wins, even when the new box repeats what was typed", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { auth } = fakeAuth(WRONG);
+      expect(await checkBeforePasswordChange(auth, EMAIL, { currentPassword: TYPO, newPassword: TYPO })).toEqual({
+        message: "Your current password is wrong.",
+        field: "currentPassword",
+      });
+      // The team sees why in the log, and the log never holds the password.
+      expect(logged).toHaveBeenCalledWith("[auth] password-check failed: code=invalid_credentials status=400 name=AuthApiError");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the right current password typed again as the new one is refused as the same password", async () => {
+    const { auth, signOuts } = fakeAuth(null);
+    expect(await checkBeforePasswordChange(auth, EMAIL, { currentPassword: CURRENT, newPassword: CURRENT })).toEqual({
+      message: "Choose a new password that is different from your current one.",
+      field: "newPassword",
+    });
+    expect(signOuts).toEqual([{ scope: "local" }]); // the extra session is still ended
+  });
+
+  test("the right current password and a different new one: no problem, the change may go ahead", async () => {
+    const { auth } = fakeAuth(null);
+    expect(await checkBeforePasswordChange(auth, EMAIL, { currentPassword: CURRENT, newPassword: STRONG })).toBeNull();
+  });
+
+  test("capital letters count: a new password that differs only in capitals is a different password", async () => {
+    const { auth } = fakeAuth(null);
+    const capitals = CURRENT.toUpperCase();
+    expect(await checkBeforePasswordChange(auth, EMAIL, { currentPassword: CURRENT, newPassword: capitals })).toBeNull();
+  });
+
+  test("no answer from Supabase gives the offline message, never 'wrong password'", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { auth } = fakeAuth({ name: "AuthRetryableFetchError", status: 0 });
+      expect(await checkBeforePasswordChange(auth, EMAIL, { currentPassword: CURRENT, newPassword: STRONG })).toEqual({
+        message: OFFLINE,
+      });
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });

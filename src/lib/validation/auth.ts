@@ -88,20 +88,16 @@ export const signInSchema = z.object({
 });
 
 /**
- * Changing the password while signed in (the profile pages). Supabase checks the current password
- * itself, because "Require current password when updating" is on in the dashboard.
- * The "type it again" box never leaves the browser, the same as on sign-up.
+ * Changing the password while signed in (the profile pages). These are only the form rules.
+ * "Is the current password right?" and then "is the new one the same?" need Supabase, so the
+ * server checks them after these, in that order (checkBeforePasswordChange in
+ * src/lib/auth/current-password.ts). The "type it again" box never leaves the browser, the same as on sign-up.
  */
-export const passwordChangeSchema = z
-  .object({
-    // No strength rules and no trimming: older passwords must still work, spaces and all.
-    currentPassword: z.string().min(1, "Enter your current password.").max(200, "That password is too long."),
-    newPassword,
-  })
-  .refine((p) => p.newPassword !== p.currentPassword, {
-    message: "Choose a new password that is different from your current one.",
-    path: ["newPassword"],
-  });
+export const passwordChangeSchema = z.object({
+  // No strength rules and no trimming: older passwords must still work, spaces and all.
+  currentPassword: z.string().min(1, "Enter your current password.").max(200, "That password is too long."),
+  newPassword,
+});
 
 /** Turns Zod's list of problems into one message per form box (the first problem wins). */
 export function fieldErrors(error: z.ZodError): Partial<Record<string, string>> {
