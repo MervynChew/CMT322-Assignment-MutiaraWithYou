@@ -6,7 +6,15 @@ export type Role = "guest" | "public" | "admin";
  */
 export type Viewer =
   | { role: "guest" }
-  | { role: "public" | "admin"; id: string; name: string; email: string; phone: string };
+  | {
+      role: "public" | "admin";
+      id: string;
+      name: string;
+      email: string;
+      phone: string;
+      /** When the account was made (profiles.created_at, an ISO time), or null if unreadable. */
+      memberSince: string | null;
+    };
 
 export type LatLng = { lat: number; lng: number };
 

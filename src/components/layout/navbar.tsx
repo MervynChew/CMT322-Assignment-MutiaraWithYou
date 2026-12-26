@@ -21,6 +21,7 @@ import {
   UserCog,
 } from "lucide-react";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
+import { initialsOf } from "@/lib/initials";
 import { cn } from "@/lib/utils";
 import { useCurrentUser, useStore } from "@/store/useStore";
 import {
@@ -184,16 +185,6 @@ function Logo({ admin }: { admin: boolean }) {
       </span>
     </Link>
   );
-}
-
-function initialsOf(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
 }
 
 /** Sign-in button for guests, account menu once signed in. */

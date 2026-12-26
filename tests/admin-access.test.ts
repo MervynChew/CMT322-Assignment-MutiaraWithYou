@@ -105,8 +105,8 @@ describe("qrCodeImage: the QR code picture for an <img>", () => {
 });
 
 describe("profileEditor: who may change their own name and phone", () => {
-  const citizen: Viewer = { role: "public", id: "citizen-id", name: "Aisyah", email: "a@example.com", phone: "" };
-  const admin: Viewer = { role: "admin", id: "admin-id", name: "Ops", email: "o@example.com", phone: "" };
+  const citizen: Viewer = { role: "public", id: "citizen-id", name: "Aisyah", email: "a@example.com", phone: "", memberSince: null };
+  const admin: Viewer = { role: "admin", id: "admin-id", name: "Ops", email: "o@example.com", phone: "", memberSince: null };
 
   test("a guest is refused", () => {
     expect(profileEditor({ role: "guest" }, "not-admin")).toEqual({ error: "Your session has ended. Sign in again to change your profile." });

@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ChangePasswordDialog } from "@/components/modules/auth/change-password-dialog";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
 import { updateProfile } from "@/lib/actions/profile";
+import { initialsOf } from "@/lib/initials";
 import { formatPhone } from "@/lib/phone";
 import { formatDate } from "@/lib/time";
 import { profileUpdateSchema } from "@/lib/validation/profile";
@@ -44,7 +45,9 @@ const PERMISSIONS = [
 /** twoFactorSince: when this admin set up their authenticator app (from Supabase), or null. */
 export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null }) {
   const user = useCurrentUser();
-  const activity = useStore((s) => s.activity);
+  // The checked login from our server; it carries the real sign-up date.
+  const viewer = useStore((s) => s.viewer);
+  const memberSince = viewer && viewer.role !== "guest" ? viewer.memberSince : null;
   const updateUser = useStore((s) => s.updateUser);
   const setNotification = useStore((s) => s.setNotification);
   const signOut = useSignOut();
@@ -78,11 +81,9 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
     }
   }
 
-  const counts = {
-    post: activity.filter((a) => a.kind === "post").length,
-    announcement: activity.filter((a) => a.kind === "announcement").length,
-    review: activity.filter((a) => a.kind === "review").length,
-  };
+  // No Posts / Announcements / Reviews counts here yet: those come from sample data, and posts and
+  // announcements don't record which admin made them. Add the counts back, counted by the database,
+  // once roadblocks, announcements and reports are saved in Supabase.
 
   const prefs = [{ key: "email" as const, title: "Email me new citizen reports", desc: `An email to ${user.email} for each new report`, icon: Bell }];
 
@@ -95,14 +96,16 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
           <Panel bodyClassName="p-0">
             <div className="flex items-center gap-4 p-6">
               <Avatar className="size-20 ring-4 ring-blue-50">
-                <AvatarFallback className="bg-gradient-to-br from-blue-600 to-indigo-700 text-2xl font-semibold text-white">OA</AvatarFallback>
+                <AvatarFallback className="bg-gradient-to-br from-blue-600 to-indigo-700 text-2xl font-semibold text-white">
+                  {initialsOf(user.name)}
+                </AvatarFallback>
               </Avatar>
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 text-xl font-semibold">
                   {user.name} <BadgeCheck className="size-5 text-blue-600" />
                 </p>
                 <p className="text-sm text-slate-500">Administrator · Mutiara Line Ops</p>
-                <p className="mt-1 font-mono text-xs text-slate-400">Staff ID MLO-0042</p>
+                {memberSince && <p className="mt-1 text-xs text-slate-400">Member since {formatDate(memberSince)}</p>}
               </div>
               <Button
                 variant="outline"
@@ -127,22 +130,6 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
               </div>
             </dl>
           </Panel>
-
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              { label: "Posts", value: counts.post, icon: MapPinned, cls: "bg-blue-50 text-blue-700" },
-              { label: "Announcements", value: counts.announcement, icon: Megaphone, cls: "bg-indigo-50 text-indigo-700" },
-              { label: "Reviews", value: counts.review, icon: ClipboardList, cls: "bg-emerald-50 text-emerald-700" },
-            ].map((s) => (
-              <div key={s.label} className="rounded-3xl border border-slate-200/70 bg-white p-4 shadow-sm">
-                <span className={cn("flex size-8 items-center justify-center rounded-xl", s.cls)}>
-                  <s.icon className="size-4" />
-                </span>
-                <p className="mt-2 text-2xl font-bold tabular-nums">{s.value}</p>
-                <p className="text-xs text-slate-500">{s.label}</p>
-              </div>
-            ))}
-          </div>
 
           <Panel title="Security" icon={KeyRound}>
             <ul className="space-y-3 text-sm">

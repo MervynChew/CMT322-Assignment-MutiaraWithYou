@@ -42,8 +42,9 @@ import { useSignOut } from "@/components/modules/auth/use-sign-out";
 import { updateProfile } from "@/lib/actions/profile";
 import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/mock-data";
+import { initialsOf } from "@/lib/initials";
 import { formatPhone } from "@/lib/phone";
-import { relativeTime } from "@/lib/time";
+import { formatDate, relativeTime } from "@/lib/time";
 import type { User } from "@/lib/types";
 import { profileUpdateSchema } from "@/lib/validation/profile";
 import { useDeviceLocation } from "@/hooks/use-device-location";
@@ -142,20 +143,16 @@ function BigSwitch({ small, ...props }: React.ComponentProps<typeof Switch> & { 
   );
 }
 
-const initialsOf = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
 /* ---------- Header card ---------- */
 
 function ProfileHeader({ user, onEdit }: { user: User; onEdit: () => void }) {
   const role = useStore((s) => s.role);
+  // The checked login from our server; it carries the real sign-up date. Guests see no date.
+  const viewer = useStore((s) => s.viewer);
+  const memberSince = viewer && viewer.role !== "guest" ? viewer.memberSince : null;
   const reports = useStore((s) => s.reports);
+  // Only this person's own reports: a new account starts at 0, and the sample reports never count.
+  // Reports stay in this browser tab until FR-16 saves them in Supabase; then count them in the database.
   const filed = reports.filter((r) => r.userId === user.id).length;
   const channels = [user.notifications.email, user.notifications.whatsapp && !!user.phone, user.notifications.sms && !!user.phone].filter(Boolean).length;
   const areas = user.notifications.smartLocation ? user.subscriptions.length : 0;
@@ -182,10 +179,13 @@ function ProfileHeader({ user, onEdit }: { user: User; onEdit: () => void }) {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-2xl font-bold tracking-tight sm:text-3xl">{user.name}</h1>
           <p className="truncate text-blue-100">{user.email}</p>
-          <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-xs font-medium ring-1 ring-white/20">
-            {role === "admin" ? <ShieldCheck className="size-3.5" /> : <UserRound className="size-3.5" />}
-            {role === "admin" ? "Administrator" : "Citizen account"}
-          </span>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-xs font-medium ring-1 ring-white/20">
+              {role === "admin" ? <ShieldCheck className="size-3.5" /> : <UserRound className="size-3.5" />}
+              {role === "admin" ? "Administrator" : "Citizen account"}
+            </span>
+            {memberSince && <span className="text-xs text-blue-100">Member since {formatDate(memberSince)}</span>}
+          </div>
         </div>
         <Button onClick={onEdit} className="h-11 rounded-full bg-white px-5 text-blue-800 shadow-md hover:bg-blue-50 max-sm:w-full">
           <Pencil /> Edit name
