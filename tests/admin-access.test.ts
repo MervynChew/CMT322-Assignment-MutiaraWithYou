@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { adminAccess, profileEditor, qrCodeImage, verifiedTotp } from "@/lib/auth/admin-access";
+import { adminAccess, announcementEditorProblem, profileEditor, qrCodeImage, verifiedTotp } from "@/lib/auth/admin-access";
 import type { Viewer } from "@/lib/types";
 import { NOTIFICATION_DEFAULTS } from "@/lib/validation/notifications";
 
@@ -125,5 +125,27 @@ describe("profileEditor: who may change their own name and phone", () => {
 
   test("an admin who passed two-step sign-in may change their own profile", () => {
     expect(profileEditor(admin, "ok")).toEqual({ id: "admin-id" });
+  });
+});
+
+describe("announcementEditorProblem: who may publish, edit and delete announcements", () => {
+  const citizen: Viewer = { role: "public", id: "citizen-id", name: "Aisyah", email: "a@example.com", phone: "", memberSince: null, notifications: NOTIFICATION_DEFAULTS };
+  const admin: Viewer = { role: "admin", id: "admin-id", name: "Ops", email: "o@example.com", phone: "", memberSince: null, notifications: NOTIFICATION_DEFAULTS };
+
+  test("a guest is refused", () => {
+    expect(announcementEditorProblem({ role: "guest" }, "not-admin")).toBe("Your session has ended. Sign in again.");
+  });
+
+  test("a citizen is refused, even when signed in", () => {
+    expect(announcementEditorProblem(citizen, "not-admin")).toBe("Only admins can change announcements.");
+  });
+
+  test("an admin who has not typed the 6-digit code is refused", () => {
+    expect(announcementEditorProblem(admin, "enter-code")).toBe("Finish two-step sign-in first, then try again.");
+    expect(announcementEditorProblem(admin, "setup-2fa")).toBe("Finish two-step sign-in first, then try again.");
+  });
+
+  test("an admin who passed two-step sign-in may do it", () => {
+    expect(announcementEditorProblem(admin, "ok")).toBeNull();
   });
 });

@@ -1,6 +1,5 @@
 import type {
   ActivityItem,
-  Announcement,
   ArchivedRoadblock,
   Area,
   LatLng,
@@ -198,7 +197,6 @@ export type Seed = {
   roadblocks: Roadblock[];
   archive: ArchivedRoadblock[];
   reports: Report[];
-  announcements: Announcement[];
   users: User[];
   activity: ActivityItem[];
 };
@@ -500,50 +498,6 @@ export function buildSeed(shiftDays = 0): Seed {
     rep.log = log;
   });
 
-  const announcements: Announcement[] = [
-    {
-      id: "an-1",
-      title: "Night closure: Lim Chong Eu southbound",
-      body: "Two southbound lanes near Jelutong will be closed nightly from 10 PM to 6 AM for pier cap casting. Please use the signed detour via Jalan Masjid Negeri.",
-      date: d(-1, 18),
-      periodStart: d(-1),
-      periodEnd: d(13),
-      priority: "urgent",
-      author: "Mutiara Line Ops",
-      pdfName: "TMP-Jelutong-Rev3.pdf",
-      pdfUrl: "/docs/TMP-Jelutong-Rev3.pdf",
-    },
-    {
-      id: "an-2",
-      title: "Gat Lebuh Macallum closure begins next week",
-      body: "Full closure for station box excavation starts next week. Expect heavier traffic around Komtar and Jalan C.Y. Choy.",
-      date: d(-3, 10),
-      periodStart: d(7),
-      periodEnd: d(60),
-      priority: "important",
-      author: "Mutiara Line Ops",
-    },
-    {
-      id: "an-3",
-      title: "Community town hall — Bayan Baru",
-      body: "Join us at SPICE Convention Centre to learn about construction phasing and traffic plans for Bayan Baru.",
-      date: d(-5, 9),
-      periodStart: d(4),
-      priority: "info",
-      author: "Community Relations",
-      pdfName: "TownHall-Agenda.pdf",
-      pdfUrl: "/docs/TownHall-Agenda.pdf",
-    },
-    {
-      id: "an-4",
-      title: "Report response times improved",
-      body: "Citizen reports are now reviewed within 24 hours on weekdays. Thank you for helping keep closure data accurate.",
-      date: d(-9, 12),
-      priority: "info",
-      author: "Mutiara Line Ops",
-    },
-  ];
-
   const users: User[] = [
     {
       id: CURRENT_USER_ID,
@@ -567,15 +521,13 @@ export function buildSeed(shiftDays = 0): Seed {
     { id: "ac-1", at: d(0, 10), kind: "report", text: "New report RPT-1057 on Jalan Sultan Azlan Shah" },
     { id: "ac-2", at: d(0, 9), kind: "report", text: "New report RPT-1056 on Jalan Akuarium" },
     { id: "ac-3", at: d(0, 7, 45), kind: "post", text: "Updated Jalan Sultan Azlan Shah closure hours" },
-    { id: "ac-4", at: d(-1, 18), kind: "announcement", text: "Published “Night closure: Lim Chong Eu southbound”" },
     { id: "ac-5", at: d(-1, 16), kind: "review", text: "Reviewed RPT-1051 (Persiaran Mahsuri)" },
     { id: "ac-6", at: d(-2, 10), kind: "post", text: "Moved to Deck Launching: Jalan Bayan Lepas" },
-    { id: "ac-7", at: d(-3, 10), kind: "announcement", text: "Published “Gat Lebuh Macallum closure begins next week”" },
     { id: "ac-8", at: d(-4, 11), kind: "post", text: "Added Gat Lebuh Macallum full closure (scheduled)" },
     { id: "ac-9", at: d(-38, 16, 20), kind: "post", text: "Marked Lintang Bayan Lepas as done" },
   ];
 
-  return { roadblocks, archive, reports, announcements, users, activity };
+  return { roadblocks, archive, reports, users, activity };
 }
 
 export const REPORTER_NAMES: Record<string, string> = {

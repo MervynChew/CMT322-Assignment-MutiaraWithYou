@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
 import { cn } from "@/lib/utils";
 import type { Announcement, PendingAnnouncement } from "@/lib/types";
+import { postSizeProblem } from "@/lib/validation/announcement";
 import { useStore } from "@/store/useStore";
 import { AnnouncementForm } from "./announcement-form";
 
@@ -101,7 +102,11 @@ export function AnnouncementQueue() {
           idPrefix="queue"
           submitLabel="Add to post"
           submitIcon={<ListPlus />}
-          onSubmit={(v) => {
+          onSubmit={async (v) => {
+            // A post goes to the server in one request: at most 5 announcements and 4 MB of PDFs.
+            // Check now, so the admin never builds a post that cannot be sent.
+            const tooBig = postSizeProblem([...pending, v]);
+            if (tooBig) return { ok: false, ...tooBig };
             queueAnnouncement(v);
             toast.success("Announcement added to the post", { description: v.title });
           }}

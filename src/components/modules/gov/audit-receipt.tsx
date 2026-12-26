@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { ArchiveRestore, Check, CircleCheck, Crosshair, Eraser, Megaphone, Minus, PencilLine, Plus, ReceiptText, Send, TriangleAlert, Undo2 } from "lucide-react";
+import { useState, useTransition } from "react";
+import { ArchiveRestore, Check, CircleCheck, Crosshair, Eraser, Loader2, Megaphone, Minus, PencilLine, Plus, ReceiptText, Send, TriangleAlert, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { publishPost } from "@/lib/actions/announcements";
 import { cn } from "@/lib/utils";
 import { ADMIN_USER_ID, AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
 import { formatDistance } from "@/lib/geo";
@@ -13,6 +14,7 @@ import { formatPeriod, formatShortDate, formatWindow } from "@/lib/time";
 import { CLOSURE_TYPES, closureTypeOf } from "@/lib/closure-type";
 import { effectiveModes, modesLabel } from "@/components/shared/travel-modes";
 import type { PendingChange, Roadblock } from "@/lib/types";
+import { postFormData } from "@/lib/validation/announcement";
 import { takesDown, useStore } from "@/store/useStore";
 
 const time = new Intl.DateTimeFormat("en-MY", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kuala_Lumpur" });
@@ -88,6 +90,8 @@ function line(c: PendingChange) {
 
 const PAST_NOTE = "Kept under Past roadblocks, so it can be restored";
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 /** Zig-zag torn paper edge. */
 function Zigzag({ flip }: { flip?: boolean }) {
   const mask = "conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%";
@@ -139,7 +143,9 @@ export function AuditReceipt({
   const total = pending.length + pendingAnnouncements.length;
   // Every post tells the public what changed: it needs at least one announcement.
   const hasAnnouncement = pendingAnnouncements.length > 0;
-  const canPost = total > 0 && hasAnnouncement;
+  // "Posting…" from the moment Post is pressed until the server has answered.
+  const [posting, startPosting] = useTransition();
+  const canPost = total > 0 && hasAnnouncement && !posting;
   /** Roadblocks this post takes off the public map: Post asks before posting them. */
   const leaving = pending.filter(takesDown);
   const [confirming, setConfirming] = useState(false);
@@ -149,14 +155,29 @@ export function AuditReceipt({
     else post();
   }
 
+  /**
+   * Sends the queued announcements to the server in one request (publishPost), where they are saved
+   * together or not at all. Only after the server says OK are the roadblock changes applied.
+   * If it fails, nothing changes and everything stays queued.
+   */
   function post() {
     setConfirming(false);
-    const n = commitChanges();
-    const parts = [
-      n.roadblocks && `${n.roadblocks} roadblock change${n.roadblocks === 1 ? "" : "s"}`,
-      n.announcements && `${n.announcements} announcement${n.announcements === 1 ? "" : "s"}`,
-    ].filter(Boolean);
-    toast.success(`Posted ${parts.join(" and ")}`, { description: "The public map and dashboard are now updated." });
+    const drafts = pendingAnnouncements; // what this post sends
+    startPosting(async () => {
+      const result = await publishPost(postFormData(drafts));
+      if (!result.ok) {
+        toast.error("Not posted", { description: `${result.message} Your changes are still queued.` });
+        return;
+      }
+      const n = commitChanges(drafts.map((a) => a.id));
+      const announcements = plural(result.published, "announcement");
+      toast.success(n.roadblocks ? `Posted ${plural(n.roadblocks, "roadblock change")} and ${announcements}` : `Posted ${announcements}`, {
+        // Honest about what is real: announcements are in the database; roadblocks are not yet.
+        description: n.roadblocks
+          ? "Announcements are live for everyone. Roadblock changes are kept in this browser only, until roadblocks move to the database."
+          : "Live for everyone on the public dashboard now.",
+      });
+    });
   }
 
   return (
@@ -275,6 +296,7 @@ export function AuditReceipt({
                           size="sm"
                           className="h-8 shrink-0 rounded-full px-2.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
                           aria-label={`Remove announcement ${a.title}`}
+                          disabled={posting}
                           onClick={() => discardPendingAnnouncement(a.id)}
                         >
                           <Undo2 /> Remove
@@ -327,7 +349,7 @@ export function AuditReceipt({
               <Button
                 variant="outline"
                 className="h-10 rounded-full"
-                disabled={!total}
+                disabled={!total || posting}
                 onClick={() => {
                   clearChanges();
                   toast("Pending changes discarded");
@@ -336,7 +358,7 @@ export function AuditReceipt({
                 <Eraser /> Clear
               </Button>
               <Button className="h-10 flex-1 rounded-full bg-blue-700 hover:bg-blue-800" disabled={!canPost} onClick={requestPost}>
-                <Send /> Post / Confirm
+                {posting ? <Loader2 className="animate-spin" /> : <Send />} {posting ? "Posting…" : "Post / Confirm"}
               </Button>
             </div>
             {total > 0 && !hasAnnouncement && (

@@ -11,7 +11,6 @@ import {
 } from "@/lib/mock-data";
 import type {
   ActivityItem,
-  Announcement,
   ArchivedRoadblock,
   PendingAnnouncement,
   LatLng,
@@ -57,9 +56,11 @@ type State = {
   /** Past roadblocks: off the public map, but kept so admins can restore them. Newest first. */
   archive: ArchivedRoadblock[];
   reports: Report[];
-  announcements: Announcement[];
   pendingChanges: PendingChange[];
-  /** Announcements drafted in the Post tab; published on Post / Confirm. */
+  /**
+   * Announcements drafted in the Post tab, not yet posted (they stay only in this tab).
+   * Published announcements live in the database (src/lib/data/announcements.ts), not here.
+   */
   pendingAnnouncements: PendingAnnouncement[];
   activity: ActivityItem[];
   /** Viewer position for nearby alerts (unknown until they share it). */
@@ -84,8 +85,12 @@ type Actions = {
   queueChange: (change: NewChange) => void;
   discardChange: (id: string) => void;
   clearChanges: () => void;
-  /** Publishes queued roadblock changes and announcements together. */
-  commitChanges: () => { roadblocks: number; announcements: number };
+  /**
+   * Call only after the server saved the post's announcements (publishPost). Applies the queued
+   * roadblock changes (roadblocks are still kept in this browser), and takes the posted
+   * announcements off the queue. A draft added while the post was on its way stays queued.
+   */
+  commitChanges: (postedAnnouncementIds: string[]) => { roadblocks: number };
   queueAnnouncement: (a: Omit<PendingAnnouncement, "id">) => void;
   discardPendingAnnouncement: (id: string) => void;
 
@@ -95,10 +100,6 @@ type Actions = {
   setReportViewed: (reportId: string, viewed: boolean) => void;
   /** Adds / removes a report from the admin focus list, recording which admin did it. */
   setReportFocus: (reportIds: string[], focused: boolean) => void;
-
-  addAnnouncement: (a: Omit<Announcement, "id" | "date" | "author">) => void;
-  updateAnnouncement: (id: string, patch: Partial<Omit<Announcement, "id">>) => void;
-  removeAnnouncement: (id: string) => void;
 
   setPosition: (p: UserPosition | null) => void;
 };
@@ -237,9 +238,9 @@ export const useStore = create<Store>()(
   discardPendingAnnouncement: (id) =>
     set((s) => ({ pendingAnnouncements: s.pendingAnnouncements.filter((a) => a.id !== id) })),
 
-  commitChanges: () => {
+  commitChanges: (postedAnnouncementIds) => {
     const s0 = get();
-    const { pendingChanges, pendingAnnouncements, roadblocks } = s0;
+    const { pendingChanges, roadblocks } = s0;
     const now = new Date().toISOString();
     const by = adminName(s0);
     let next = [...roadblocks];
@@ -268,17 +269,14 @@ export const useStore = create<Store>()(
       }
       log.push({ id: uid("ac"), at: now, kind: "post", text: POST_LOG[c.kind](c.roadblock.road) });
     }
-    const published: Announcement[] = pendingAnnouncements.map((a) => ({ ...a, date: now, author: "Mutiara Line Ops" }));
-    for (const a of published) log.push({ id: uid("ac"), at: now, kind: "announcement", text: `Published “${a.title}”` });
     set((s) => ({
       roadblocks: next,
       archive,
       pendingChanges: [],
-      pendingAnnouncements: [],
-      announcements: [...published.reverse(), ...s.announcements],
+      pendingAnnouncements: s.pendingAnnouncements.filter((a) => !postedAnnouncementIds.includes(a.id)),
       activity: [...log.reverse(), ...s.activity],
     }));
-    return { roadblocks: pendingChanges.length, announcements: pendingAnnouncements.length };
+    return { roadblocks: pendingChanges.length };
   },
 
   createReport: (roadblockId, entry) => {
@@ -332,20 +330,6 @@ export const useStore = create<Store>()(
           : s.activity,
       };
     }),
-
-  addAnnouncement: (a) =>
-    set((s) => {
-      const date = new Date().toISOString();
-      return {
-        announcements: [{ ...a, id: uid("an"), date, author: "Mutiara Line Ops" }, ...s.announcements],
-        activity: [{ id: uid("ac"), at: date, kind: "announcement", text: `Published “${a.title}”` }, ...s.activity],
-      };
-    }),
-
-  updateAnnouncement: (id, patch) =>
-    set((s) => ({ announcements: s.announcements.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
-
-  removeAnnouncement: (id) => set((s) => ({ announcements: s.announcements.filter((a) => a.id !== id) })),
 
   setPosition: (position) => set({ position }),
     }),

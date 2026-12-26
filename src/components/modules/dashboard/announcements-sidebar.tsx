@@ -1,16 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, ChevronRight, FileText, Megaphone } from "lucide-react";
+import { CalendarDays, ChevronRight, CloudOff, FileText, Megaphone } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { formatShortDate, relativeTime } from "@/lib/time";
-import type { Announcement } from "@/lib/types";
+import type { Announcement, AnnouncementFeed } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
-import { useStore } from "@/store/useStore";
 import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
 
-/** Gradient header shared by the sidebar and the navbar panel. */
-export function AnnouncementsHeader({ count, className }: { count: number; className?: string }) {
+/** The list, once the server has read it; null while it is still loading. */
+export const feedItems = (feed: AnnouncementFeed | null): Announcement[] => (feed?.status === "ok" ? feed.announcements : []);
+
+/** Gradient header shared by the sidebar and the navbar panel. The count shows once the list has loaded. */
+export function AnnouncementsHeader({ count, className }: { count?: number; className?: string }) {
   return (
     <div className={cn("flex items-center gap-3 bg-linear-to-r from-blue-800 to-blue-600 p-5 text-white", className)}>
       <span className="flex size-10 items-center justify-center rounded-2xl bg-white/15">
@@ -20,7 +23,7 @@ export function AnnouncementsHeader({ count, className }: { count: number; class
         <h2 className="font-semibold">Announcements</h2>
         <p className="text-xs text-blue-100">Official updates from Mutiara Line Ops</p>
       </div>
-      <span className="ml-auto rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">{count}</span>
+      {count !== undefined && <span className="ml-auto rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">{count}</span>}
     </div>
   );
 }
@@ -81,16 +84,61 @@ export function AnnouncementList({
   );
 }
 
-/** Right-hand column on large screens. Smaller screens open the list from the navbar instead. */
-export function AnnouncementsSidebar() {
-  const announcements = useStore((s) => s.announcements);
+/**
+ * The list in every state: loading (grey placeholders), could not load, nothing posted yet,
+ * or the announcement cards. Shared by the sidebar and the navbar panel.
+ */
+export function AnnouncementFeedList({
+  feed,
+  onOpen,
+  className,
+}: {
+  feed: AnnouncementFeed | null;
+  onOpen: (id: string) => void;
+  className?: string;
+}) {
+  if (!feed) {
+    return (
+      <div className={cn("space-y-3 p-4", className)} aria-busy="true" aria-label="Loading announcements">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-28 rounded-2xl" />
+        ))}
+      </div>
+    );
+  }
+  if (feed.status === "failed") {
+    return (
+      <div className={cn("p-4", className)}>
+        <p role="status" className="flex items-start gap-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-100">
+          <CloudOff className="mt-0.5 size-4 shrink-0" />
+          Announcements can&apos;t be loaded right now. Please try again in a minute.
+        </p>
+      </div>
+    );
+  }
+  if (!feed.announcements.length) {
+    return (
+      <p className={cn("p-8 text-center text-sm text-slate-500", className)}>
+        No announcements yet. Official updates from the MRT Corp team will appear here.
+      </p>
+    );
+  }
+  return <AnnouncementList announcements={feed.announcements} onOpen={onOpen} className={className} />;
+}
+
+/**
+ * Right-hand column on large screens. Smaller screens open the list from the navbar instead.
+ * The server reads the list (src/lib/data/announcements.ts); `feed` is null while it loads.
+ */
+export function AnnouncementsSidebar({ feed }: { feed: AnnouncementFeed | null }) {
+  const announcements = feedItems(feed);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = announcements.find((a) => a.id === openId) ?? null;
 
   return (
     <aside className="hidden flex-col overflow-hidden rounded-3xl border border-slate-200/70 bg-white shadow-sm lg:sticky lg:top-24 lg:flex lg:max-h-[calc(100vh-7.5rem)]">
-      <AnnouncementsHeader count={announcements.length} />
-      <AnnouncementList announcements={announcements} onOpen={setOpenId} className="scroll-inset flex-1 overflow-y-auto" />
+      <AnnouncementsHeader count={feed?.status === "ok" ? announcements.length : undefined} />
+      <AnnouncementFeedList feed={feed} onOpen={setOpenId} className="scroll-inset flex-1 overflow-y-auto" />
       <AnnouncementDialog announcement={open} onOpenChange={(o) => !o && setOpenId(null)} />
     </aside>
   );

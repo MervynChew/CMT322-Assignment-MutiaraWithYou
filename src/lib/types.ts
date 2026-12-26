@@ -154,19 +154,25 @@ export type Report = {
   log?: ReportLogEntry[];
 };
 
+/** A public notice, saved in public.announcements (see src/lib/data/announcement-feed.ts). */
 export type Announcement = {
   id: string;
   title: string;
   body: string;
   date: string; // ISO (posting date)
+  /** Start of the first day, Malaysia time (ISO). */
   periodStart?: string;
+  /** Start of the last day, Malaysia time (ISO). */
   periodEnd?: string;
   pdfName?: string;
-  /** URL the PDF can be viewed at (static file or a browser object URL). */
+  /** Public link to the PDF in Storage (or, for a draft not yet posted, a link to the file in this browser). */
   pdfUrl?: string;
   priority: "info" | "important" | "urgent";
   author: string;
 };
+
+/** The announcement list as the server read it: ready, or the database could not be reached. */
+export type AnnouncementFeed = { status: "ok"; announcements: Announcement[] } | { status: "failed" };
 
 export type User = {
   id: string;
@@ -212,8 +218,11 @@ export type PendingChange =
   /** A past roadblock put back on the public map. */
   | { id: string; kind: "restore"; at: string; roadblock: Roadblock };
 
-/** Announcement drafted in the Post tab, published together with roadblock changes. */
-export type PendingAnnouncement = Omit<Announcement, "date" | "author">;
+/**
+ * Announcement drafted in the Post tab, published together with roadblock changes.
+ * `pdfFile` is the PDF the admin picked, kept in the browser until Post sends it.
+ */
+export type PendingAnnouncement = Omit<Announcement, "date" | "author"> & { pdfFile?: File };
 
 export type ActivityItem = {
   id: string;

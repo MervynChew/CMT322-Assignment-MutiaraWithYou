@@ -1,10 +1,17 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
+import { AnnouncementsMenu } from "@/components/layout/announcements-menu";
 import { MobileTabBar, Navbar } from "@/components/layout/navbar";
 import { Providers } from "@/components/layout/providers";
 import { ViewerSync } from "@/components/layout/viewer-sync";
+import { getAnnouncements } from "@/lib/data/announcements";
 import "./globals.css";
+
+/** The navbar's announcements button, with the list read on the server. */
+async function NavbarAnnouncements() {
+  return <AnnouncementsMenu feed={await getAnnouncements()} />;
+}
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -73,7 +80,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </Suspense>
           {/* Soft colour at the top of every page, so the frosted navbar reads as glass even before scrolling */}
           <div aria-hidden className="mu-aurora pointer-events-none absolute inset-x-0 top-0 -z-10 h-[30rem] overflow-hidden" />
-          <Navbar />
+          {/* The announcement list is read for each visit, so it waits inside Suspense (the button shows at once). */}
+          <Navbar
+            announcements={
+              <Suspense fallback={<AnnouncementsMenu feed={null} />}>
+                <NavbarAnnouncements />
+              </Suspense>
+            }
+          />
           {children}
           <MobileTabBar />
         </Providers>
