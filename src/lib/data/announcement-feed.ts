@@ -13,7 +13,7 @@ export const ANNOUNCEMENT_PDF_BUCKET = "announcement-pdfs";
 export const ANNOUNCEMENTS_TAG = "announcements";
 
 /** The columns we read. Nothing private is in this table, so guests may read all of them. */
-export const ANNOUNCEMENT_COLUMNS = "id, title, body, priority, period_start, period_end, pdf_path, pdf_name, author_name, created_at";
+export const ANNOUNCEMENT_COLUMNS = "id, title, body, priority, area_ids, period_start, period_end, pdf_path, pdf_name, author_name, created_at";
 
 /** One row as Supabase sends it. Dates are "YYYY-MM-DD"; created_at is a full time. */
 export type AnnouncementRow = {
@@ -21,6 +21,7 @@ export type AnnouncementRow = {
   title: string;
   body: string;
   priority: Announcement["priority"];
+  area_ids: string[];
   period_start: string | null;
   period_end: string | null;
   pdf_path: string | null;
@@ -36,6 +37,7 @@ export function toAnnouncement(row: AnnouncementRow, publicUrl: (path: string) =
     title: row.title,
     body: row.body,
     priority: row.priority,
+    areaIds: row.area_ids,
     // Same format as new Date().toISOString(), so the "new since you looked" badge compares correctly.
     date: new Date(row.created_at).toISOString(),
     periodStart: row.period_start ? malaysiaMidnight(row.period_start) : undefined,

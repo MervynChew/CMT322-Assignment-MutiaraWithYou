@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { CalendarDays, ChevronDown, Eye, FileText, ListPlus, Megaphone, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronDown, Eye, ListPlus, MapPin, Megaphone, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
+import { PdfChip } from "@/components/shared/pdf-chip";
+import { areaText } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import type { Announcement, PendingAnnouncement } from "@/lib/types";
 import { postSizeProblem } from "@/lib/validation/announcement";
@@ -55,13 +57,12 @@ function QueuedAnnouncement({
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
           <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-1 text-slate-600 ring-1 ring-slate-200">
+            <MapPin className="size-3 shrink-0" /> {areaText(a.areaIds, 3)}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-1 text-slate-600 ring-1 ring-slate-200">
             <CalendarDays className="size-3" /> {period ?? "No set period"}
           </span>
-          {a.pdfName && (
-            <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-white px-2 py-1 text-red-700 ring-1 ring-red-100">
-              <FileText className="size-3 shrink-0" /> <span className="truncate">{a.pdfName}</span>
-            </span>
-          )}
+          {a.pdfName && <PdfChip name={a.pdfName} />}
         </div>
         <div className="mt-3 flex gap-2 border-t border-slate-100 pt-3">
           <Button variant="outline" size="sm" className="rounded-full" onClick={onPreview}>

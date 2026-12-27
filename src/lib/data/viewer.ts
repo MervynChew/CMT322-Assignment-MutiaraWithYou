@@ -8,6 +8,7 @@ import { GUEST, toViewer } from "@/lib/auth/viewer";
 import { hasAuthCookie } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import type { Viewer } from "@/lib/types";
+import { FOLLOWED_AREAS_SELECT } from "@/lib/validation/area";
 import { NOTIFICATION_SELECT } from "@/lib/validation/notifications";
 
 /**
@@ -60,10 +61,10 @@ async function loadLogin(check: LoginCheck): Promise<CheckedLogin> {
     // ends the session first, but it skips some addresses (like /x.png), so we check again.
     if (!hasFreshStamp(cookieStore.get(IDLE_COOKIE)?.value, login.sub, Date.now())) return NOBODY;
 
-    // Row Level Security lets each person read only their own row.
+    // Row Level Security lets each person read only their own row, and only the areas they follow.
     const { data: row } = await supabase
       .from("profiles")
-      .select(`full_name, phone, role, created_at, ${NOTIFICATION_SELECT}`)
+      .select(`full_name, phone, role, created_at, ${NOTIFICATION_SELECT}, ${FOLLOWED_AREAS_SELECT}`)
       .eq("id", login.sub)
       .maybeSingle();
     const viewer = toViewer(login, row);

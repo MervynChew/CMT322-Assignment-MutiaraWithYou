@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { publishPost } from "@/lib/actions/announcements";
 import { cn } from "@/lib/utils";
+import { areaText } from "@/lib/areas";
 import { ADMIN_USER_ID, AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
 import { formatDistance } from "@/lib/geo";
 import { detourChange } from "@/lib/detour";
@@ -287,7 +288,7 @@ export function AuditReceipt({
                         <div className="min-w-0 flex-1">
                           <p className="leading-snug font-semibold text-slate-900">{a.title}</p>
                           <p className="text-[13px] text-slate-500 capitalize">
-                            {a.priority}
+                            {a.priority} · {areaText(a.areaIds, 2)}
                             {a.pdfName ? ` · ${a.pdfName}` : ""}
                           </p>
                         </div>

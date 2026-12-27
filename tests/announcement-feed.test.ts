@@ -14,6 +14,7 @@ const row: AnnouncementRow = {
   pdf_path: "1b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b.pdf",
   pdf_name: "Traffic plan.pdf",
   author_name: "Aisyah Rahman",
+  area_ids: ["jelutong", "gelugor"],
   // Postgres sends six digits after the seconds (microseconds).
   created_at: "2026-12-27T02:30:15.123456+00:00",
 };
@@ -50,12 +51,17 @@ describe("toAnnouncement: one database row becomes one Announcement", () => {
       pdfName: "Traffic plan.pdf",
       pdfUrl: "https://example.supabase.co/storage/v1/object/public/announcement-pdfs/1b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b.pdf",
       author: "Aisyah Rahman",
+      areaIds: ["jelutong", "gelugor"],
     });
   });
 
   test("the posting time is written the same way as the browser's times, so 'new since you looked' compares correctly", () => {
     // The unread badge compares this text with new Date().toISOString().
     expect(toAnnouncement(row, publicUrl).date).toBe(new Date("2026-12-27T02:30:15.123Z").toISOString());
+  });
+
+  test("an empty list in the database stays an empty list, which means all areas", () => {
+    expect(toAnnouncement({ ...row, area_ids: [] }, publicUrl).areaIds).toEqual([]);
   });
 
   test("no dates and no PDF leave those fields empty", () => {

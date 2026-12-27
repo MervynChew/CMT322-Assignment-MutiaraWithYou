@@ -8,10 +8,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { AreaChoice } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { malaysiaDay, malaysiaMidnight } from "@/lib/time";
 import type { Announcement } from "@/lib/types";
 import { ANNOUNCEMENT_PDF_MAX_BYTES, type AnnouncementDraft } from "@/lib/validation/announcement";
+import { AreaPicker } from "./area-picker";
 
 /** What the form gives back: the draft, plus the PDF name and link so it can be previewed. */
 export type AnnouncementValues = AnnouncementDraft & Pick<Announcement, "pdfName" | "pdfUrl">;
@@ -23,9 +25,9 @@ export type AnnouncementSaveResult = { ok: true } | { ok: false; message: string
 // admin's computer uses, so the day picked is the day saved.
 const toInput = (iso?: string) => (iso ? malaysiaDay(iso) : "");
 const toIso = (v: string) => (v ? malaysiaMidnight(v) : undefined);
-const FIELDS_WITH_A_SPOT = ["title", "body", "period", "pdf"];
+const FIELDS_WITH_A_SPOT = ["title", "body", "areaIds", "period", "pdf"];
 
-/** Title, details, period, priority and PDF attachment. Shared by the Post queue and the Announcements page. */
+/** Title, details, affected location, period, priority and PDF attachment. Shared by the Post queue and the Announcements page. */
 export function AnnouncementForm({
   initial,
   submitLabel,
@@ -43,6 +45,8 @@ export function AnnouncementForm({
 }) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [body, setBody] = useState(initial?.body ?? "");
+  // A new announcement starts with no location picked, so the admin has to choose one.
+  const [areaIds, setAreaIds] = useState<AreaChoice>(initial?.areaIds ?? null);
   const [effective, setEffective] = useState(toInput(initial?.periodStart));
   const [periodEnd, setPeriodEnd] = useState(toInput(initial?.periodEnd));
   const [priority, setPriority] = useState<Announcement["priority"]>(initial?.priority ?? "info");
@@ -74,15 +78,17 @@ export function AnnouncementForm({
     const errs: Record<string, string> = {};
     if (title.trim().length < 5) errs.title = "Title needs at least 5 characters.";
     if (body.trim().length < 10) errs.body = "Add a few details.";
+    if (!areaIds) errs.areaIds = "Pick the affected location, or All areas.";
     if (periodEnd && !effective) errs.period = "Add the effective date too.";
     else if (effective && periodEnd && periodEnd < effective) errs.period = "Period end must be after the start.";
     setErrors(errs);
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length || !areaIds) return;
 
     const values: AnnouncementValues = {
       title: title.trim(),
       body: body.trim(),
       priority,
+      areaIds,
       periodStart: toIso(effective),
       periodEnd: toIso(periodEnd),
       pdfName: pdf?.name,
@@ -101,6 +107,7 @@ export function AnnouncementForm({
       setErrors({});
       setTitle("");
       setBody("");
+      setAreaIds(null);
       setEffective("");
       setPeriodEnd("");
       setPriority("info");
@@ -121,6 +128,22 @@ export function AnnouncementForm({
         <Label htmlFor={id("body")}>Details</Label>
         <Textarea id={id("body")} rows={4} value={body} onChange={(e) => setBody(e.target.value)} aria-invalid={!!errors.body} placeholder="What's happening, who is affected, and what should road users do?" className="rounded-xl" />
         {errors.body && <p className="text-xs text-destructive">{errors.body}</p>}
+      </div>
+      <div className="grid gap-1.5">
+        <Label id={id("areas-label")} asChild>
+          <span>Affected location</span>
+        </Label>
+        <AreaPicker
+          value={areaIds}
+          onChange={(picked) => {
+            setAreaIds(picked);
+            // The message goes away once the admin picks, not only on the next submit.
+            setErrors((e) => ({ ...e, areaIds: "" }));
+          }}
+          labelId={id("areas-label")}
+          errorId={errors.areaIds ? id("areas-error") : undefined}
+        />
+        {errors.areaIds && <p id={id("areas-error")} className="text-xs text-destructive">{errors.areaIds}</p>}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="grid gap-1.5">

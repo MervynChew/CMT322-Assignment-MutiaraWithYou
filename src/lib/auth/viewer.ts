@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { User, Viewer } from "@/lib/types";
+import { followedAreasFromRow } from "@/lib/validation/area";
 import { notificationsFromRow } from "@/lib/validation/notifications";
 
 export const GUEST: Viewer = { role: "guest" };
@@ -30,6 +31,7 @@ export function toViewer(claims: unknown, profileRow: unknown): Viewer {
     memberSince: profile.data.created_at,
     // Read on their own, so a missing or odd switch column falls back to its default.
     notifications: notificationsFromRow(profileRow),
+    followedAreas: followedAreasFromRow(profileRow),
   };
 }
 
@@ -38,15 +40,21 @@ export const isRealAccount = (user: Pick<User, "id">) => z.uuid().safeParse(user
 
 /**
  * Updates the screen's list of users for whoever is signed in now.
- * The server's name, email, phone and notification switches win (they are saved in the database).
- * Areas followed are still screen-only (step 5), so they are kept.
+ * The server's name, email, phone, notification switches and followed areas win (they are saved in
+ * the database).
  * Any other real account is dropped, so the next person on this browser never sees it.
  */
 export function syncViewerUser(users: User[], viewer: Viewer): User[] {
   const kept = users.filter((u) => !isRealAccount(u) || (viewer.role !== "guest" && u.id === viewer.id));
   if (viewer.role === "guest") return kept;
 
-  const saved = { name: viewer.name, email: viewer.email, phone: viewer.phone, notifications: { ...viewer.notifications } };
+  const saved = {
+    name: viewer.name,
+    email: viewer.email,
+    phone: viewer.phone,
+    notifications: { ...viewer.notifications },
+    subscriptions: [...viewer.followedAreas],
+  };
   if (kept.some((u) => u.id === viewer.id)) return kept.map((u) => (u.id === viewer.id ? { ...u, ...saved } : u));
-  return [...kept, { id: viewer.id, ...saved, subscriptions: [] }];
+  return [...kept, { id: viewer.id, ...saved }];
 }

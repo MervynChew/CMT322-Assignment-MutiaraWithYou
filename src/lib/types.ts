@@ -16,6 +16,8 @@ export type Viewer =
       memberSince: string | null;
       /** The person's saved notification switches (columns in profiles). */
       notifications: Notifications;
+      /** Ids of the areas they follow (rows in area_subscriptions). */
+      followedAreas: string[];
     };
 
 export type LatLng = { lat: number; lng: number };
@@ -168,6 +170,8 @@ export type Announcement = {
   /** Public link to the PDF in Storage (or, for a draft not yet posted, a link to the file in this browser). */
   pdfUrl?: string;
   priority: "info" | "important" | "urgent";
+  /** Ids of the areas it is about (src/lib/areas.ts). Empty means all areas. */
+  areaIds: string[];
   author: string;
 };
 

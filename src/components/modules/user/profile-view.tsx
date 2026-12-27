@@ -22,6 +22,7 @@ import {
   Radar,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,15 +41,18 @@ import {
 import { AuthGate } from "@/components/shared/auth-gate";
 import { ChangePasswordDialog } from "@/components/modules/auth/change-password-dialog";
 import { useSignOut } from "@/components/modules/auth/use-sign-out";
+import { removeAllAreas } from "@/lib/actions/areas";
 import { updateProfile } from "@/lib/actions/profile";
+import { OFFLINE } from "@/lib/switch-saver";
 import { cn } from "@/lib/utils";
-import { AREAS } from "@/lib/mock-data";
+import { AREAS } from "@/lib/areas";
 import { initialsOf } from "@/lib/initials";
 import { formatPhone } from "@/lib/phone";
 import { formatDate, relativeTime } from "@/lib/time";
 import type { User } from "@/lib/types";
 import { profileUpdateSchema } from "@/lib/validation/profile";
 import { useDeviceLocation } from "@/hooks/use-device-location";
+import { useFollowArea } from "@/hooks/use-follow-area";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useSaveNotification } from "@/hooks/use-save-notification";
 import { useCurrentUser, useStore } from "@/store/useStore";
@@ -212,10 +216,11 @@ function ProfileHeader({ user, onEdit }: { user: User; onEdit: () => void }) {
 
 function SmartLocations({ user }: { user: User }) {
   const roadblocks = useStore((s) => s.roadblocks);
-  const toggleSubscription = useStore((s) => s.toggleSubscription);
+  const followArea = useFollowArea();
   const saveNotification = useSaveNotification();
   const on = user.notifications.smartLocation;
   const chosen = user.subscriptions.length;
+  const [removing, setRemoving] = useState(false);
 
   return (
     <Group title="Areas you follow" description="Get alerts when closures in these areas change.">
@@ -249,7 +254,7 @@ function SmartLocations({ user }: { user: User }) {
                           {active ? `${active} active closure${active > 1 ? "s" : ""}` : "No active closures"}
                         </span>
                       </span>
-                      <BigSwitch small id={`sw-${a.id}`} checked={followed} onCheckedChange={() => toggleSubscription(a.id)} />
+                      <BigSwitch small id={`sw-${a.id}`} checked={followed} onCheckedChange={(v) => void followArea(a.id, v)} />
                     </label>
                   </li>
                 );
@@ -258,7 +263,78 @@ function SmartLocations({ user }: { user: User }) {
           </div>
         </div>
       </div>
+
+      {/* Also shown while the switch is off: off only pauses the alerts, so the areas are still saved. */}
+      {chosen > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-100 px-5 py-3">
+          <p className="text-sm text-slate-500">
+            {on ? "Your areas are saved in your account." : `Alerts are off. Your ${chosen} saved area${chosen === 1 ? " is" : "s are"} kept for later.`}
+          </p>
+          <Button variant="ghost" size="sm" className="rounded-full text-rose-600 hover:bg-rose-50 hover:text-rose-700" onClick={() => setRemoving(true)}>
+            <Trash2 /> Remove all areas
+          </Button>
+        </div>
+      )}
+      <RemoveAreasDialog user={user} open={removing} onClose={() => setRemoving(false)} />
     </Group>
+  );
+}
+
+/** Asks first, then deletes every followed area on the server. The screen changes only after it worked. */
+function RemoveAreasDialog({ user, open, onClose }: { user: User; open: boolean; onClose: () => void }) {
+  const updateUser = useStore((s) => s.updateUser);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function remove() {
+    if (saving) return;
+    setError(null);
+    setSaving(true);
+    try {
+      const result = await removeAllAreas();
+      if (!result.ok) return setError(result.error);
+      updateUser(user.id, { subscriptions: [] });
+      toast.success("All areas removed");
+      onClose();
+    } catch {
+      setError(OFFLINE);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (o || saving) return;
+        setError(null);
+        onClose();
+      }}
+    >
+      <DialogContent className="rounded-[28px] p-6 sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-xl">Remove all areas?</DialogTitle>
+          <DialogDescription>We will delete the areas you follow from your account. You can choose areas again at any time.</DialogDescription>
+        </DialogHeader>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter className="gap-2">
+          <DialogClose asChild>
+            <Button variant="ghost" disabled={saving} className="h-11 flex-1 rounded-full text-blue-700">
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button variant="destructive" disabled={saving} onClick={() => void remove()} className="h-11 flex-1 rounded-full">
+            {saving ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
+            {saving ? "Removing…" : "Remove all"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

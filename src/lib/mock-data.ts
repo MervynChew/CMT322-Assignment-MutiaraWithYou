@@ -1,7 +1,6 @@
 import type {
   ActivityItem,
   ArchivedRoadblock,
-  Area,
   LatLng,
   Place,
   Report,
@@ -12,6 +11,7 @@ import type {
   TravelMode,
   User,
 } from "./types";
+import { AREAS } from "./areas";
 import { SEED_SEGMENTS } from "./seed-segments";
 
 /**
@@ -45,19 +45,8 @@ export const REPORT_CATEGORIES: { value: ReportCategory; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-export const AREAS: Area[] = [
-  { id: "penang-sentral", name: "Penang Sentral", lat: 5.3945, lng: 100.3655 },
-  { id: "komtar", name: "Komtar", lat: 5.4146, lng: 100.3293 },
-  { id: "macallum", name: "Macallum", lat: 5.4035, lng: 100.3345 },
-  { id: "jelutong", name: "Jelutong", lat: 5.3885, lng: 100.3225 },
-  { id: "gelugor", name: "Gelugor", lat: 5.368, lng: 100.311 },
-  { id: "sungai-dua", name: "Sungai Dua", lat: 5.3555, lng: 100.2985 },
-  { id: "sungai-nibong", name: "Sungai Nibong", lat: 5.3445, lng: 100.306 },
-  { id: "queensbay", name: "Queensbay", lat: 5.333, lng: 100.3065 },
-  { id: "bayan-baru", name: "Bayan Baru", lat: 5.3215, lng: 100.2905 },
-  { id: "bayan-lepas", name: "Bayan Lepas", lat: 5.2955, lng: 100.265 },
-  { id: "batu-maung", name: "Batu Maung", lat: 5.2835, lng: 100.29 },
-];
+// Not sample data: the real area list lives in src/lib/areas.ts. It is passed on here for the screens that still use sample data.
+export { AREAS };
 
 export const PLACES: Place[] = [
   ...AREAS.map((a) => ({ ...a, area: a.name })),
@@ -73,6 +62,8 @@ export const PLACES: Place[] = [
   { id: "air-itam", name: "Air Itam Market", area: "Air Itam", lat: 5.4, lng: 100.278 },
   { id: "fiz", name: "Bayan Lepas Free Industrial Zone", area: "Bayan Lepas", lat: 5.3005, lng: 100.269 },
   { id: "balik-pulau", name: "Balik Pulau", area: "Balik Pulau", lat: 5.35, lng: 100.234 },
+  { id: "komtar", name: "Komtar", area: "George Town", lat: 5.4146, lng: 100.3293 },
+  { id: "penang-sentral", name: "Penang Sentral", area: "Butterworth", lat: 5.3945, lng: 100.3655 },
 ];
 
 /** Named road anchor points, used to label the roads a suggested route travels on. */
@@ -169,8 +160,8 @@ export const SITE_IMAGES = [
 ];
 
 export const SUBSCRIBER_COUNTS: Record<string, number> = {
-  "penang-sentral": 412,
-  komtar: 1288,
+  butterworth: 412,
+  "george-town": 1288,
   macallum: 534,
   jelutong: 903,
   gelugor: 761,
@@ -309,7 +300,7 @@ export function buildSeed(shiftDays = 0): Seed {
     {
       id: "rb-06",
       road: "Jalan Magazine",
-      areaId: "komtar",
+      areaId: "george-town",
       lat: 5.4128,
       lng: 100.327,
       closure: "partial",

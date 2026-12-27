@@ -9,7 +9,9 @@ const joined = "2026-12-21T17:58:36.123456+00:00";
 // The four saved switches, with some changed from the defaults, so the test can see them come through.
 const switchColumns = { notify_email: true, notify_whatsapp: true, notify_sms: false, smart_location: true };
 const switches = { email: true, whatsapp: true, sms: false, smartLocation: true };
-const citizenRow = { full_name: "Aisyah Rahman", phone: "+60 12-345 6789", role: "public", created_at: joined, ...switchColumns };
+// The areas they follow, as Supabase sends them along with the profile row.
+const areaRows = { area_subscriptions: [{ area_id: "jelutong" }, { area_id: "bayan-baru" }] };
+const citizenRow = { full_name: "Aisyah Rahman", phone: "+60 12-345 6789", role: "public", created_at: joined, ...switchColumns, ...areaRows };
 
 describe("toViewer", () => {
   test("no verified login means a guest", () => {
@@ -25,6 +27,7 @@ describe("toViewer", () => {
       phone: "+60 12-345 6789",
       memberSince: joined,
       notifications: switches,
+      followedAreas: ["jelutong", "bayan-baru"],
     });
   });
 
@@ -34,6 +37,12 @@ describe("toViewer", () => {
     const viewer = toViewer(claims, oldRow);
     expect(viewer.role).toBe("public");
     expect(viewer).toMatchObject({ notifications: { email: true, whatsapp: false, sms: false, smartLocation: false } });
+  });
+
+  test("a row read without the areas still signs the person in, with no areas followed", () => {
+    const viewer = toViewer(claims, { ...citizenRow, area_subscriptions: undefined });
+    expect(viewer.role).toBe("public");
+    expect(viewer).toMatchObject({ followedAreas: [] });
   });
 
   test("the sign-up date comes from the profile row's created_at", () => {
@@ -82,7 +91,7 @@ describe("syncViewerUser", () => {
   };
   const viewer = toViewer(claims, citizenRow);
 
-  test("a signed-in person who is new on this screen is added with their saved switches and no areas yet", () => {
+  test("a signed-in person who is new on this screen is added with their saved switches and areas", () => {
     const users = syncViewerUser([seedUser], viewer);
     expect(users).toHaveLength(2);
     expect(users[1]).toEqual({
@@ -90,20 +99,19 @@ describe("syncViewerUser", () => {
       name: "Aisyah Rahman",
       email: "aisyah@example.com",
       phone: "+60 12-345 6789",
-      subscriptions: [],
+      subscriptions: ["jelutong", "bayan-baru"],
       notifications: switches,
     });
   });
 
-  test("a known person gets the server's name, email, phone and switches, and keeps their areas", () => {
-    // The screen still holds old switches; the database's saved ones must win.
+  test("a known person gets the server's name, email, phone, switches and areas", () => {
+    // The screen still holds old switches and an old area; the database's saved ones must win.
     const old: User = { ...seedUser, id, name: "Old Name", subscriptions: ["gelugor"] };
     const [user] = syncViewerUser([old], viewer);
     expect(user.name).toBe("Aisyah Rahman");
     expect(user.phone).toBe("+60 12-345 6789");
     expect(user.notifications).toEqual(switches);
-    // Areas are not saved in the database yet (step 5), so the screen keeps them.
-    expect(user.subscriptions).toEqual(["gelugor"]);
+    expect(user.subscriptions).toEqual(["jelutong", "bayan-baru"]);
   });
 
   test("when someone else signs in, the previous person's account leaves the screen data", () => {

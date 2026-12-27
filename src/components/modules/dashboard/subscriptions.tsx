@@ -4,7 +4,8 @@ import Link from "next/link";
 import { BellRing, ChevronRight, LogIn, MapPin, Plus, Radar, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { AREAS } from "@/lib/mock-data";
+import { AREAS } from "@/lib/areas";
+import { useSaveNotification } from "@/hooks/use-save-notification";
 import { useCurrentUser, useStore } from "@/store/useStore";
 
 function Shell({ action, children }: { action?: React.ReactNode; children: React.ReactNode }) {
@@ -32,7 +33,7 @@ const notice = "flex flex-col items-start gap-3 rounded-2xl bg-slate-50 p-4 sm:f
 export function Subscriptions() {
   const role = useStore((s) => s.role);
   const roadblocks = useStore((s) => s.roadblocks);
-  const setNotification = useStore((s) => s.setNotification);
+  const saveNotification = useSaveNotification();
   const user = useCurrentUser();
 
   if (role === "guest") {
@@ -65,7 +66,7 @@ export function Subscriptions() {
           <p className="flex items-center gap-2 text-sm text-slate-600">
             <Radar className="size-4 shrink-0 text-slate-400" /> Smart location alerts are off.
           </p>
-          <Button size="sm" className="rounded-full bg-blue-700 hover:bg-blue-800" onClick={() => setNotification("smartLocation", true)}>
+          <Button size="sm" className="rounded-full bg-blue-700 hover:bg-blue-800" onClick={() => void saveNotification("smartLocation", true)}>
             Turn on
           </Button>
         </div>

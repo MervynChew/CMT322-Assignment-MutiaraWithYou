@@ -79,7 +79,8 @@ type Actions = {
   markAnnouncementsSeen: () => void;
 
   updateUser: (id: string, patch: Partial<Omit<User, "id">>) => void;
-  toggleSubscription: (areaId: string) => void;
+  /** Shows an area as followed or not. Saving it is the job of useFollowArea (hooks/use-follow-area.ts). */
+  showAreaFollowed: (areaId: string, follow: boolean) => void;
   setNotification: (key: keyof User["notifications"], value: boolean) => void;
 
   queueChange: (change: NewChange) => void;
@@ -162,18 +163,13 @@ export const useStore = create<Store>()(
       updateUser: (id, patch) =>
         set((s) => ({ users: s.users.map((u) => (u.id === id ? { ...u, ...patch } : u)) })),
 
-      toggleSubscription: (areaId) =>
+      showAreaFollowed: (areaId, follow) =>
         set((s) => ({
-          users: s.users.map((u) =>
-            u.id === s.sessionUserId
-              ? {
-                  ...u,
-                  subscriptions: u.subscriptions.includes(areaId)
-                    ? u.subscriptions.filter((x) => x !== areaId)
-                    : [...u.subscriptions, areaId],
-                }
-              : u,
-          ),
+          users: s.users.map((u) => {
+            if (u.id !== s.sessionUserId) return u;
+            const others = u.subscriptions.filter((x) => x !== areaId);
+            return { ...u, subscriptions: follow ? [...others, areaId] : others };
+          }),
         })),
 
       setNotification: (key, value) =>

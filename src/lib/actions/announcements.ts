@@ -82,7 +82,14 @@ async function removePdfs(supabase: Supabase, paths: (string | null)[]) {
  * fills them in, and it does not let anyone else write them.
  */
 function toRow(a: AnnouncementInput) {
-  return { title: a.title, body: a.body, priority: a.priority, period_start: a.periodStart, period_end: a.periodEnd };
+  return {
+    title: a.title,
+    body: a.body,
+    priority: a.priority,
+    area_ids: a.areaIds,
+    period_start: a.periodStart,
+    period_end: a.periodEnd,
+  };
 }
 
 const announcementId = z.uuid();
