@@ -310,7 +310,7 @@ export function ReportReviewTable({ onOpen }: { onOpen: (id: string) => void }) 
           })}
           {visible.length === 0 && (
             <AdminTableMessage colSpan={9}>
-              {focusOnly && !focusCount ? "No reports in focus yet. Star a report to add it." : "No reports match these filters."}
+              {focusOnly && !focusCount ? "No reports in focus yet. Star a report to add it." : reports.length ? "No reports match these filters." : "No citizen reports yet."}
             </AdminTableMessage>
           )}
         </TableBody>

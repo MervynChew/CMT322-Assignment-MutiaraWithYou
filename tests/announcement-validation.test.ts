@@ -267,14 +267,14 @@ describe("a whole post: postFormData (browser) and parsePost (server)", () => {
   const first = { title: GOOD.title, body: GOOD.body, priority: "urgent" as const, areaIds: [], periodStart: undefined, periodEnd: undefined, pdfFile: pdf("plan.pdf") };
   const second = { title: "Bus stop moved to Jalan Anson", body: "The stop moves 50 m north from Monday.", priority: "info" as const, areaIds: ["george-town"], periodStart: undefined, periodEnd: undefined };
 
-  /** The message parsePost gives, or null when the post is fine. */
-  function postProblem(form: FormData): string | null {
-    const result = parsePost(form);
+  /** The message parsePost gives, or null when the post is fine. `roadblocks`: how many roadblock changes are in the post. */
+  function postProblem(form: FormData, roadblocks = 0): string | null {
+    const result = parsePost(form, roadblocks);
     return result.ok ? null : result.message;
   }
 
   test("two announcements, one with a PDF, arrive as two checked items in the same order", () => {
-    const result = parsePost(postFormData([first, second]));
+    const result = parsePost(postFormData([first, second]), 0);
     if (!result.ok) throw new Error(result.message);
     expect(result.items.map((i) => i.data.title)).toEqual([GOOD.title, "Bus stop moved to Jalan Anson"]);
     expect(result.items[0].data).toEqual({ title: GOOD.title, body: GOOD.body, priority: "urgent", areaIds: [], periodStart: null, periodEnd: null });
@@ -284,9 +284,17 @@ describe("a whole post: postFormData (browser) and parsePost (server)", () => {
     expect(result.items[1].pdf).toBeNull();
   });
 
-  test("a post needs at least one announcement", () => {
+  test("a post without roadblocks needs at least one announcement", () => {
     expect(postProblem(postFormData([]))).toBe("Add at least one announcement.");
     expect(postProblem(new FormData())).toBe("Add at least one announcement.");
+  });
+
+  test("a post with roadblocks may go without an announcement (the switch in the Post tab)", () => {
+    expect(parsePost(postFormData([]), 1)).toEqual({ ok: true, items: [] });
+  });
+
+  test("but a form that does not say how many announcements it has is refused", () => {
+    expect(postProblem(new FormData(), 1)).toBe("Add at least one announcement.");
   });
 
   test("a post can have at most 5 announcements", () => {
@@ -296,10 +304,10 @@ describe("a whole post: postFormData (browser) and parsePost (server)", () => {
   });
 
   test("a count that is not a whole number is refused", () => {
-    for (const bad of ["abc", "1.5", "-1"]) {
+    for (const bad of ["abc", "1.5", "-1", "", " "]) {
       const form = postFormData([second]);
       form.set("count", bad);
-      expect(postProblem(form)).toBe("Add at least one announcement.");
+      expect(postProblem(form, 1)).toBe("Add at least one announcement.");
     }
   });
 
@@ -316,7 +324,7 @@ describe("a whole post: postFormData (browser) and parsePost (server)", () => {
   test("only the announcements counted are read; extra fields are ignored", () => {
     const form = postFormData([second]);
     form.set("1.title", "Sneaked in");
-    const result = parsePost(form);
+    const result = parsePost(form, 0);
     expect(result.ok && result.items.length).toBe(1);
   });
 

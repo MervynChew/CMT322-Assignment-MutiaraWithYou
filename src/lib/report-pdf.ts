@@ -1,4 +1,4 @@
-import { AREAS, REPORTER_NAMES, REPORT_CATEGORIES } from "./mock-data";
+import { AREAS, REPORT_CATEGORIES, reporterName } from "./mock-data";
 import { formatDistance } from "./geo";
 import { formatDateTime } from "./time";
 import type { Report, ReportLogEntry, Roadblock, User } from "./types";
@@ -17,14 +17,8 @@ function safe(text: string): string {
 
 const categoryLabel = (v: string) => REPORT_CATEGORIES.find((c) => c.value === v)?.label ?? v;
 
-export function reporterName(userId: string, users: User[]): string {
-  return users.find((u) => u.id === userId)?.name ?? REPORTER_NAMES[userId] ?? userId;
-}
-
-export function reporterEmail(userId: string, users: User[]): string {
-  const known = users.find((u) => u.id === userId)?.email;
-  if (known) return known;
-  return `${(REPORTER_NAMES[userId] ?? "citizen").toLowerCase().replace(/\s+/g, ".")}@gmail.com`;
+function reporterEmail(userId: string, users: User[]): string {
+  return users.find((u) => u.id === userId)?.email ?? "Not available";
 }
 
 const LOG_LABEL: Record<ReportLogEntry["action"], string> = {

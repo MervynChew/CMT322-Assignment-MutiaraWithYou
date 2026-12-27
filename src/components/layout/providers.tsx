@@ -7,9 +7,8 @@ import { useStore } from "@/store/useStore";
 import { ActivityPing } from "./activity-ping";
 
 /**
- * Once on the client: restore the screen settings saved in this browser, then shift
- * the mock database to today's date. Both run after hydration, so the server
- * HTML and the first client render always match.
+ * Once on the client: restore the screen settings saved in this browser. It runs after
+ * hydration, so the server HTML and the first client render always match.
  *
  * Order matters: zustand's persist saves on every update, so any update made
  * before the settings are restored would overwrite them. Who is signed in is not
@@ -18,7 +17,6 @@ import { ActivityPing } from "./activity-ping";
 function ClientBootstrap() {
   useEffect(() => {
     Promise.resolve(useStore.persist.rehydrate()).finally(() => {
-      useStore.getState().rebaseSeed();
       useStore.getState().markStorageReady();
     });
   }, []);

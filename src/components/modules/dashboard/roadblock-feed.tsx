@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CalendarRange, Clock, FileText, MapPin, Navigation } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
 import { SiteImage } from "@/components/shared/site-image";
 import { ClosureBadge, StatusBadge } from "@/components/shared/status-badges";
 import { PhaseStepper } from "@/components/shared/phase-stepper";
@@ -11,12 +13,14 @@ import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
 import { formatPeriod, formatWindow, isOverdue, relativeTime } from "@/lib/time";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useCurrentUser, useStore } from "@/store/useStore";
-import { effectiveModes, ModeChips, ModeFilter, useModeFilteredRoadblocks } from "@/components/shared/travel-modes";
+import { ModeChips, ModeFilter, useModeFilteredRoadblocks } from "@/components/shared/travel-modes";
+import { effectiveModes } from "@/lib/blocked-traffic";
 
 type Filter = "all" | "active" | "scheduled" | "mine";
 
 export function RoadblockFeed() {
   const allRoadblocks = useStore((s) => s.roadblocks);
+  const status = useStore((s) => s.roadblocksStatus);
   const roadblocks = useModeFilteredRoadblocks(allRoadblocks);
   const reports = useStore((s) => s.reports);
   const role = useStore((s) => s.role);
@@ -60,9 +64,16 @@ export function RoadblockFeed() {
         <ModeFilter />
       </div>
 
-      {items.length === 0 && (
+      <RoadblocksNotice />
+      {status === "loading" && (
+        <div role="status" aria-label="Loading roadblocks" className="grid gap-4 md:grid-cols-2">
+          <Skeleton className="h-96 rounded-3xl" />
+          <Skeleton className="h-96 rounded-3xl max-md:hidden" />
+        </div>
+      )}
+      {status === "ok" && items.length === 0 && (
         <p className="rounded-3xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
-          No roadblocks match these filters.
+          {allRoadblocks.some((r) => r.status !== "completed") ? "No roadblocks match these filters." : "There are no road closures right now."}
         </p>
       )}
 
@@ -83,9 +94,12 @@ export function RoadblockFeed() {
                   <ClosureBadge roadblock={rb} className="shadow-sm" />
                 </div>
                 <ModeChips modes={effectiveModes(rb)} tone="glass" className="absolute bottom-3 left-3" />
-                <span className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
-                  <FileText className="size-3" /> {reportCount} report{reportCount === 1 ? "" : "s"}
-                </span>
+                {/* Reports are not in the database yet, so this only counts the ones sent from this browser tab. */}
+                {reportCount > 0 && (
+                  <span className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
+                    <FileText className="size-3" /> {reportCount} report{reportCount === 1 ? "" : "s"}
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-1 flex-col gap-3 p-4">

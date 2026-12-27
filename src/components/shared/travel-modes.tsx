@@ -3,8 +3,9 @@
 import { useMemo } from "react";
 import { CarFront, Check, Footprints, Motorbike } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { segmentModes, sortModes } from "@/lib/blocked-traffic";
 import { TRAVEL_MODES } from "@/lib/mock-data";
-import type { ClosureSegment, Roadblock, TravelMode } from "@/lib/types";
+import type { Roadblock, TravelMode } from "@/lib/types";
 import { useStore } from "@/store/useStore";
 
 export const MODE_ICON: Record<TravelMode, typeof CarFront> = {
@@ -12,9 +13,6 @@ export const MODE_ICON: Record<TravelMode, typeof CarFront> = {
   motorcycle: Motorbike,
   pedestrian: Footprints,
 };
-
-const ORDER = TRAVEL_MODES.map((m) => m.value);
-const sortModes = (modes: TravelMode[]) => ORDER.filter((m) => modes.includes(m));
 
 /** "Cars, motorcycles & pedestrians" */
 export function modesLabel(modes: TravelMode[]) {
@@ -28,25 +26,9 @@ export function modesLabel(modes: TravelMode[]) {
 
 type Blockable = Pick<Roadblock, "modes" | "segments">;
 
-/** Who a drawn stretch blocks: its own setting, or the roadblock's when it has none. */
-export const segmentModes = (rb: Pick<Roadblock, "modes">, seg: ClosureSegment): TravelMode[] =>
-  seg.modes?.length ? seg.modes : rb.modes;
-
-/**
- * Everyone a roadblock blocks. Drawn stretches decide when there are any;
- * a roadblock with nothing drawn falls back to its own setting.
- */
-export function effectiveModes(rb: Blockable): TravelMode[] {
-  if (!rb.segments?.length) return rb.modes;
-  return sortModes([...new Set(rb.segments.flatMap((s) => segmentModes(rb, s)))]);
-}
-
-/** Does this roadblock block any of the selected kinds of traffic? */
-export const affects = (rb: Blockable, filter: TravelMode[]) => effectiveModes(rb).some((m) => filter.includes(m));
-
 /** Keeps only what matters for the selected traffic: the roadblock, and of its drawn stretches only those that block it. */
 export function filterByModes<T extends Blockable>(roadblocks: T[], filter: TravelMode[]): T[] {
-  if (filter.length === ORDER.length) return roadblocks;
+  if (filter.length === TRAVEL_MODES.length) return roadblocks;
   const out: T[] = [];
   for (const rb of roadblocks) {
     if (!rb.segments?.length) {
@@ -152,53 +134,18 @@ export function ModeFilter({ className, tiles }: { className?: string; tiles?: b
   );
 }
 
-/** Admin multi-select: who does this roadblock (or drawn stretch) block? */
+/** Admin multi-select: who does this roadblock block? */
 export function ModePicker({
   value,
   onChange,
   className,
-  dark,
-  compact,
   label = "Blocked traffic",
 }: {
   value: TravelMode[];
   onChange: (modes: TravelMode[]) => void;
   className?: string;
-  /** Styling for the dark drawing toolbar. */
-  dark?: boolean;
-  /** Small icon-only toggles, for rows such as a drawn stretch. */
-  compact?: boolean;
   label?: string;
 }) {
-  if (compact) {
-    return (
-      <div role="group" aria-label={label} className={cn("inline-flex items-center gap-1", className)}>
-        {TRAVEL_MODES.map((m) => {
-          const on = value.includes(m.value);
-          const Icon = MODE_ICON[m.value];
-          return (
-            <button
-              key={m.value}
-              type="button"
-              aria-pressed={on}
-              aria-label={`${m.label}: ${on ? "blocked" : "can pass"}`}
-              title={`${m.label}: ${on ? "blocked" : "can pass"} (click to change)`}
-              onClick={() => {
-                const next = on ? value.filter((x) => x !== m.value) : sortModes([...value, m.value]);
-                if (next.length) onChange(next);
-              }}
-              className={cn(
-                "flex size-7 items-center justify-center rounded-lg ring-1 transition-colors duration-200",
-                on ? "bg-red-50 text-red-700 ring-red-200" : "bg-white text-slate-300 ring-slate-200 hover:text-slate-500",
-              )}
-            >
-              <Icon className="size-3.5" />
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
   return (
     <div role="group" aria-label={label} className={cn("grid grid-cols-3 gap-1.5", className)}>
       {TRAVEL_MODES.map((m) => {
@@ -216,17 +163,13 @@ export function ModePicker({
             title={on && value.length === 1 ? "A roadblock must block at least one type of traffic" : undefined}
             className={cn(
               "relative flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-xs font-medium transition-[background-color,border-color,color] duration-200",
-              dark
-                ? on
-                  ? "border-white/40 bg-white/15 text-white"
-                  : "border-white/10 text-slate-400 hover:border-white/25 hover:text-slate-200"
-                : on
-                  ? "border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-600"
-                  : "border-slate-200 text-slate-500 hover:border-slate-300 hover:bg-slate-50",
+              on
+                ? "border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-600"
+                : "border-slate-200 text-slate-500 hover:border-slate-300 hover:bg-slate-50",
             )}
           >
             {on && (
-              <span className={cn("absolute top-1 right-1 flex size-3.5 items-center justify-center rounded-full", dark ? "bg-white text-slate-900" : "bg-blue-600 text-white")}>
+              <span className="absolute top-1 right-1 flex size-3.5 items-center justify-center rounded-full bg-blue-600 text-white">
                 <Check className="size-2.5" strokeWidth={3} />
               </span>
             )}

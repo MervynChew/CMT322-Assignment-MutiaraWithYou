@@ -11,7 +11,8 @@ import { SegmentLines } from "./segment-lines";
 import { DetourLine } from "./detour-line";
 import { StableMap } from "./stable-map";
 import { showsDetour } from "@/lib/detour";
-import { effectiveModes, modesLabel } from "@/components/shared/travel-modes";
+import { modesLabel } from "@/components/shared/travel-modes";
+import { effectiveModes } from "@/lib/blocked-traffic";
 
 /** A place opened from a link (a followed area or a station), marked so it's easy to spot. */
 export type MapHighlight = LatLng & { label: string; kind: "area" | "station"; radiusM: number };

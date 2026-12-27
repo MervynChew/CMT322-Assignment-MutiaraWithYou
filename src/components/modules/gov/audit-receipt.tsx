@@ -1,21 +1,26 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { ArchiveRestore, Check, CircleCheck, Crosshair, Eraser, Loader2, Megaphone, Minus, PencilLine, Plus, ReceiptText, Send, TriangleAlert, Undo2 } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { ArchiveRestore, CircleCheck, Crosshair, Eraser, Eye, Loader2, Megaphone, Minus, PencilLine, Plus, ReceiptText, Send, TriangleAlert, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { publishPost } from "@/lib/actions/announcements";
 import { cn } from "@/lib/utils";
 import { areaText } from "@/lib/areas";
-import { ADMIN_USER_ID, AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
+import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
 import { formatDistance } from "@/lib/geo";
 import { detourChange } from "@/lib/detour";
-import { formatPeriod, formatShortDate, formatWindow } from "@/lib/time";
+import { formatPeriod, formatShortDate, formatWindow, malaysiaDay } from "@/lib/time";
 import { CLOSURE_TYPES, closureTypeOf } from "@/lib/closure-type";
-import { effectiveModes, modesLabel } from "@/components/shared/travel-modes";
+import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
+import { PdfChip } from "@/components/shared/pdf-chip";
+import { modesLabel } from "@/components/shared/travel-modes";
+import { effectiveModes } from "@/lib/blocked-traffic";
+import { matchProblem, postedRoadblocks } from "@/lib/post-match";
 import type { PendingChange, Roadblock } from "@/lib/types";
 import { postFormData } from "@/lib/validation/announcement";
+import { roadblockChangesField } from "@/lib/validation/roadblock";
 import { takesDown, useStore } from "@/store/useStore";
 
 const time = new Intl.DateTimeFormat("en-MY", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kuala_Lumpur" });
@@ -71,25 +76,21 @@ function line(c: PendingChange) {
       ],
     };
   if (c.kind === "remove")
-    return { sign: "−", title: `Removed ${name}`, details: ["Comes off the public map and home page", PAST_NOTE] };
+    return { sign: "−", title: `Removed ${name}`, details: ["Comes off the public map"] };
   if (c.kind === "done") {
     const edits = diff(c.before, c.roadblock).filter((d) => d !== "No field changes" && !d.startsWith("Status"));
-    return { sign: "✓", title: `Marked ${name} as done`, details: ["Works completed: comes off the public map and home page", ...edits, PAST_NOTE] };
+    return { sign: "✓", title: `Marked ${name} as done`, details: ["Comes off the public map", ...edits] };
   }
   if (c.kind === "restore")
     return {
       sign: "+",
       title: `Restored ${name}`,
       details: [
-        "Back on the public map from Past roadblocks",
         c.roadblock.status === "completed" ? "Shows as completed (road reopened)" : `Shows as ${CLOSURE_TYPES[closureTypeOf(c.roadblock)].label.toLowerCase()}`,
       ],
     };
   return { sign: "~", title: `Edited ${name}`, details: diff(c.before, c.roadblock) };
 }
-
-
-const PAST_NOTE = "Kept under Past roadblocks, so it can be restored";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -119,6 +120,7 @@ export function AuditReceipt({
   onSelect,
   compact,
   onReview,
+  onPosted,
 }: {
   /** Roadblock currently highlighted on the canvas. */
   selectedId?: string | null;
@@ -131,22 +133,27 @@ export function AuditReceipt({
    * Post this offers a button that leaves full screen and opens the receipt.
    */
   onReview?: () => void;
+  /** Called with the ids of the roadblocks that were just saved. */
+  onPosted?: (roadblockIds: string[]) => void;
 }) {
   const pending = useStore((s) => s.pendingChanges);
   const pendingAnnouncements = useStore((s) => s.pendingAnnouncements);
   const discardChange = useStore((s) => s.discardChange);
   const discardPendingAnnouncement = useStore((s) => s.discardPendingAnnouncement);
   const clearChanges = useStore((s) => s.clearChanges);
-  const commitChanges = useStore((s) => s.commitChanges);
-  const operator = useStore((s) => s.users.find((u) => u.id === ADMIN_USER_ID)?.name ?? "Admin");
+  const markPosted = useStore((s) => s.markPosted);
+  const roadblocks = useMemo(() => postedRoadblocks(pending), [pending]);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const preview = pendingAnnouncements.find((a) => a.id === previewId);
 
   const count = (...kinds: PendingChange["kind"][]) => pending.filter((c) => kinds.includes(c.kind)).length;
   const total = pending.length + pendingAnnouncements.length;
-  // Every post tells the public what changed: it needs at least one announcement.
-  const hasAnnouncement = pendingAnnouncements.length > 0;
+  // A post waits for an announcement, unless the admin turned the switch off (announcement-queue.tsx).
+  const needsAnnouncement = useStore((s) => s.needsAnnouncement);
+  const missingAnnouncement = needsAnnouncement && pendingAnnouncements.length === 0;
   // "Posting…" from the moment Post is pressed until the server has answered.
   const [posting, startPosting] = useTransition();
-  const canPost = total > 0 && hasAnnouncement && !posting;
+  const canPost = total > 0 && !missingAnnouncement && !posting;
   /** Roadblocks this post takes off the public map: Post asks before posting them. */
   const leaving = pending.filter(takesDown);
   const [confirming, setConfirming] = useState(false);
@@ -157,26 +164,36 @@ export function AuditReceipt({
   }
 
   /**
-   * Sends the queued announcements to the server in one request (publishPost), where they are saved
-   * together or not at all. Only after the server says OK are the roadblock changes applied.
-   * If it fails, nothing changes and everything stays queued.
+   * Sends the queued announcements and roadblock changes to the server in one request (publishPost), where
+   * they are saved together or not at all. If it fails, everything stays queued.
    */
   function post() {
     setConfirming(false);
     const drafts = pendingAnnouncements; // what this post sends
+    const changes = pending;
     startPosting(async () => {
-      const result = await publishPost(postFormData(drafts));
+      const form = postFormData(drafts);
+      form.set("roadblocks", roadblockChangesField(changes));
+      const result = await publishPost(form).catch(() => null);
+      if (!result) {
+        // No answer came back (for example, the internet dropped), so we can't know if it was saved.
+        toast.error("We lost the connection", {
+          description: "The post may or may not be saved. Refresh the home page to check before you post it again.",
+        });
+        return;
+      }
       if (!result.ok) {
         toast.error("Not posted", { description: `${result.message} Your changes are still queued.` });
         return;
       }
-      const n = commitChanges(drafts.map((a) => a.id));
-      const announcements = plural(result.published, "announcement");
-      toast.success(n.roadblocks ? `Posted ${plural(n.roadblocks, "roadblock change")} and ${announcements}` : `Posted ${announcements}`, {
-        // Honest about what is real: announcements are in the database; roadblocks are not yet.
-        description: n.roadblocks
-          ? "Announcements are live for everyone. Roadblock changes are kept in this browser only, until roadblocks move to the database."
-          : "Live for everyone on the public dashboard now.",
+      markPosted(changes.map((c) => c.id), drafts.map((a) => a.id));
+      onPosted?.(changes.map((c) => c.roadblock.id));
+      const parts = [
+        result.roadblocks && plural(result.roadblocks, "roadblock change"),
+        result.published && plural(result.published, "announcement"),
+      ].filter(Boolean);
+      toast.success(`Posted ${parts.join(" and ")}`, {
+        description: result.roadblocks ? "The map and the home page now show it to everyone." : "Live for everyone on the public dashboard now.",
       });
     });
   }
@@ -188,7 +205,6 @@ export function AuditReceipt({
         <div className="text-center">
           <p className="font-mono text-xs tracking-[0.3em] text-slate-500">MUTIARA LINE OPS</p>
           <p className="mt-1 text-lg font-bold tracking-tight">Changes to post</p>
-          <p className="text-xs text-slate-500">Not live yet · prepared by {operator}</p>
         </div>
 
         {/* Summary */}
@@ -212,11 +228,9 @@ export function AuditReceipt({
         {total === 0 ? (
           <p className="py-4 text-center text-sm leading-relaxed text-slate-500">
             Nothing to post yet.
-            <br />
-            Pick a tool and click the map to add a closure, or click a pin to edit it.
           </p>
         ) : (
-          <div className={cn("scroll-inset space-y-4 overflow-y-auto pr-1", compact ? "max-h-[45vh]" : "max-h-[32rem]")}>
+          <div className={cn("scroll-inset space-y-4 overflow-y-auto pr-1 pb-px", compact ? "max-h-[45vh]" : "max-h-[32rem]")}>
             {pending.length > 0 && (
               <section>
                 <h4 className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">Roadblocks</h4>
@@ -260,6 +274,7 @@ export function AuditReceipt({
                               variant="ghost"
                               size="sm"
                               className="ml-auto h-8 rounded-full px-2.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                              disabled={posting}
                               onClick={() => {
                                 discardChange(c.id);
                                 toast(`Undid: ${l.title}`);
@@ -280,31 +295,53 @@ export function AuditReceipt({
               <section>
                 <h4 className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">Announcements</h4>
                 <ol className="space-y-2">
-                  {pendingAnnouncements.map((a) => (
-                    <li key={a.id} className="relative overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
-                      <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-indigo-500" />
-                      <div className="flex items-start gap-2 py-2.5 pr-2.5 pl-4">
-                        <Megaphone className="mt-0.5 size-4 shrink-0 text-indigo-600" />
-                        <div className="min-w-0 flex-1">
-                          <p className="leading-snug font-semibold text-slate-900">{a.title}</p>
-                          <p className="text-[13px] text-slate-500 capitalize">
-                            {a.priority} · {areaText(a.areaIds, 2)}
-                            {a.pdfName ? ` · ${a.pdfName}` : ""}
-                          </p>
+                  {pendingAnnouncements.map((a) => {
+                    const period = periodText(a);
+                    // The roadblocks can change after the announcement was written.
+                    const mismatch = matchProblem(
+                      { areaIds: a.areaIds, periodStart: a.periodStart ? malaysiaDay(a.periodStart) : null, periodEnd: a.periodEnd ? malaysiaDay(a.periodEnd) : null },
+                      roadblocks,
+                    );
+                    return (
+                      <li key={a.id} className="relative overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+                        <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-indigo-500" />
+                        <div className="py-2.5 pr-2.5 pl-4">
+                          <div className="flex items-start gap-2">
+                            <Megaphone className="mt-0.5 size-4 shrink-0 text-indigo-600" />
+                            <div className="min-w-0 flex-1">
+                              <p className="leading-snug font-semibold wrap-anywhere text-slate-900">{a.title}</p>
+                              <p className="mt-0.5 text-[13px] leading-snug text-slate-500">
+                                {PRIORITY[a.priority].label} · {areaText(a.areaIds, 2)}
+                                {period ? ` · ${period}` : ""}
+                              </p>
+                              {a.pdfName && <PdfChip name={a.pdfName} className="mt-1.5" />}
+                            </div>
+                          </div>
+                          {mismatch && (
+                            <p role="alert" className="mt-2 flex gap-1.5 rounded-xl bg-amber-50 p-2 text-xs leading-snug text-amber-950 ring-1 ring-amber-200">
+                              <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0 text-amber-600" />
+                              {mismatch.message} Remove it and add it again.
+                            </p>
+                          )}
+                          <div className="mt-2 flex gap-1.5">
+                            <Button variant="ghost" size="sm" className="h-8 rounded-full px-2.5 text-blue-700 hover:bg-blue-50" onClick={() => setPreviewId(a.id)}>
+                              <Eye /> Preview
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="ml-auto h-8 rounded-full px-2.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                              aria-label={`Remove announcement ${a.title}`}
+                              disabled={posting}
+                              onClick={() => discardPendingAnnouncement(a.id)}
+                            >
+                              <Undo2 /> Remove
+                            </Button>
+                          </div>
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 shrink-0 rounded-full px-2.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-                          aria-label={`Remove announcement ${a.title}`}
-                          disabled={posting}
-                          onClick={() => discardPendingAnnouncement(a.id)}
-                        >
-                          <Undo2 /> Remove
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ol>
               </section>
             )}
@@ -315,38 +352,24 @@ export function AuditReceipt({
 
         {onReview ? (
           // Over the full-screen map: review on the full page, where the announcement is added and the post is sent.
-          <div className="space-y-2">
-            <p className="text-center text-xs leading-snug text-slate-500">Posting happens on the full receipt, together with an announcement.</p>
-            <Button className="h-10 w-full rounded-full bg-blue-700 hover:bg-blue-800" disabled={!total} onClick={onReview}>
-              <ReceiptText /> Review receipt &amp; post
-            </Button>
-          </div>
+          <Button className="h-10 w-full rounded-full bg-blue-700 hover:bg-blue-800" disabled={!total} onClick={onReview}>
+            <ReceiptText /> Review receipt &amp; post
+          </Button>
         ) : (
           <>
-            {/* Ready-to-post checklist */}
-            <ul className="space-y-1.5 text-sm">
-              <li className={cn("flex items-center gap-2", total ? "text-slate-700" : "text-slate-400")}>
-                <CheckIcon ok={total > 0} />
-                {pending.length
-                  ? `${pending.length} roadblock change${pending.length === 1 ? "" : "s"} ready`
-                  : "Roadblock changes (optional)"}
-              </li>
-              <li className={cn("flex items-center gap-2", hasAnnouncement ? "text-slate-700" : "text-amber-800")}>
-                <CheckIcon ok={hasAnnouncement} />
-                {hasAnnouncement ? (
-                  `${pendingAnnouncements.length} announcement${pendingAnnouncements.length === 1 ? "" : "s"} to publish`
-                ) : (
-                  <span>
-                    Add at least one announcement.{" "}
-                    <button type="button" onClick={goToAnnouncementForm} className="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
-                      Add one
-                    </button>
-                  </span>
-                )}
-              </li>
-            </ul>
+            {total > 0 && missingAnnouncement && (
+              <p className="flex items-center gap-2 text-sm text-amber-800">
+                <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-amber-600 ring-2 ring-amber-300">!</span>
+                <span>
+                  Add an announcement, or switch it off if it is not needed.{" "}
+                  <button type="button" onClick={goToAnnouncementForm} className="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">
+                    Add one
+                  </button>
+                </span>
+              </p>
+            )}
 
-            <div className="mt-4 flex gap-2">
+            <div className={cn("flex gap-2", total > 0 && missingAnnouncement && "mt-4")}>
               <Button
                 variant="outline"
                 className="h-10 rounded-full"
@@ -362,9 +385,6 @@ export function AuditReceipt({
                 {posting ? <Loader2 className="animate-spin" /> : <Send />} {posting ? "Posting…" : "Post / Confirm"}
               </Button>
             </div>
-            {total > 0 && !hasAnnouncement && (
-              <p className="mt-2 text-center text-xs text-slate-500">Every post needs an announcement so the public knows what changed.</p>
-            )}
           </>
         )}
       </div>
@@ -373,8 +393,6 @@ export function AuditReceipt({
       <ConfirmTakeDown
         open={confirming}
         leaving={leaving}
-        others={pending.length - leaving.length}
-        announcements={pendingAnnouncements.length}
         onCancel={() => setConfirming(false)}
         onConfirm={post}
         onShow={
@@ -385,14 +403,19 @@ export function AuditReceipt({
           })
         }
       />
+      <AnnouncementDialog
+        // The date and author are filled in by the database when it is posted.
+        announcement={preview ? { ...preview, date: new Date().toISOString(), author: "Mutiara Line Ops" } : null}
+        onOpenChange={(o) => !o && setPreviewId(null)}
+      />
     </div>
   );
 }
 
-/** What each take-down means, shown above its group in the Post warning. */
+/** The heading above each group in the Post warning. */
 const TAKE_DOWN = {
-  done: { label: "Mark as done", heading: "text-teal-700", meaning: "Works finished and the road has reopened." },
-  remove: { label: "Remove", heading: "text-rose-700", meaning: "For a roadblock added by mistake, or works that are no longer going ahead." },
+  done: { label: "Mark as done", heading: "text-teal-700" },
+  remove: { label: "Remove", heading: "text-rose-700" },
 } as const;
 
 /**
@@ -403,39 +426,21 @@ const TAKE_DOWN = {
 function ConfirmTakeDown({
   open,
   leaving,
-  others,
-  announcements,
   onCancel,
   onConfirm,
   onShow,
 }: {
   open: boolean;
   leaving: PendingChange[];
-  others: number;
-  announcements: number;
   onCancel: () => void;
   onConfirm: () => void;
   onShow?: (c: PendingChange) => void;
 }) {
-  const reports = useStore((s) => s.reports);
   const n = leaving.length;
   const one = n === 1;
-  const ids = new Set(leaving.map((c) => c.roadblock.id));
-  const linked = reports.filter((r) => ids.has(r.roadblockId)).length;
-  const also = [
-    others && `${others} other roadblock change${others === 1 ? "" : "s"}`,
-    announcements && `${announcements} announcement${announcements === 1 ? "" : "s"}`,
-  ].filter(Boolean);
   const groups = (["done", "remove"] as const)
     .map((kind) => ({ kind, items: leaving.filter((c) => c.kind === kind) }))
     .filter((g) => g.items.length > 0);
-  const consequences = [
-    `${one ? "It disappears" : "They disappear"} from the public map and home page, so drivers no longer see ${one ? "this closure" : "these closures"}.`,
-    `Citizens can't send new reports or updates on ${one ? "it" : "them"}.` +
-      (linked ? ` The ${linked} report${linked === 1 ? "" : "s"} already sent stay${linked === 1 ? "s" : ""} in Reports.` : ""),
-    `${one ? "It moves" : "They move"} to Past roadblocks (admin only). Picked the wrong one? Restore it there and post again.`,
-    also.length > 0 && `This post also publishes ${also.join(" and ")}.`,
-  ].filter((x): x is string => Boolean(x));
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
@@ -447,7 +452,9 @@ function ConfirmTakeDown({
           <DialogTitle className="text-xl">
             Take {one ? "this roadblock" : `these ${n} roadblocks`} off the public map?
           </DialogTitle>
-          <DialogDescription>Check each one before you post.</DialogDescription>
+          <DialogDescription>
+            Drivers will no longer see {one ? "it" : "them"}. You can bring {one ? "it" : "them"} back from Past roadblocks.
+          </DialogDescription>
         </DialogHeader>
 
         {groups.map(({ kind, items }) => {
@@ -458,8 +465,7 @@ function ConfirmTakeDown({
               <h4 className={cn("flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase", t.heading)}>
                 <k.icon className="size-3.5" strokeWidth={3} /> {t.label} · {items.length}
               </h4>
-              <p className="mt-0.5 mb-2 text-xs text-slate-500">{t.meaning}</p>
-              <ul className="space-y-2">
+              <ul className="mt-2 space-y-2">
                 {items.map((c) => {
                   const rb = c.roadblock;
                   const looksDone = kind === "remove" && rb.phaseIndex === CONSTRUCTION_PHASES.length - 1;
@@ -492,18 +498,6 @@ function ConfirmTakeDown({
           );
         })}
 
-        <div className="rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-200">
-          <p className="text-xs font-semibold text-slate-800">When you post</p>
-          <ul className="mt-1.5 space-y-1 text-xs leading-snug text-slate-600">
-            {consequences.map((line) => (
-              <li key={line} className="flex gap-2">
-                <span aria-hidden className="mt-1.5 size-1 shrink-0 rounded-full bg-slate-400" />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
         <DialogFooter className="gap-2">
           <Button variant="outline" className="rounded-full" onClick={onCancel} autoFocus>
             Go back
@@ -514,19 +508,5 @@ function ConfirmTakeDown({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function CheckIcon({ ok }: { ok: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "flex size-5 shrink-0 items-center justify-center rounded-full",
-        ok ? "bg-emerald-500 text-white" : "bg-white text-amber-600 ring-2 ring-amber-300",
-      )}
-    >
-      {ok ? <Check className="size-3" strokeWidth={3} /> : <span className="text-xs font-bold">!</span>}
-    </span>
   );
 }

@@ -18,8 +18,6 @@ import { BarChart, HBarList, SplitBar, type BarDatum } from "./mini-charts";
 type KpiKey = "today" | "viewed" | "trend" | "subs" | "overdue";
 type Range = "weekly" | "monthly";
 
-/** Mock historical volume so trend charts aren't empty (combined with live reports). */
-const HISTORICAL = [4, 6, 3, 7, 5, 2, 3, 6, 8, 5, 4, 3, 2, 5, 7, 9, 6, 4, 3, 5, 6, 4, 2, 3, 7, 5, 6, 8, 4, 3];
 const DAY = 86_400_000;
 const dayLabel = new Intl.DateTimeFormat("en-MY", { weekday: "short", timeZone: "Asia/Kuala_Lumpur" });
 const dateLabel = new Intl.DateTimeFormat("en-MY", { day: "numeric", month: "short", timeZone: "Asia/Kuala_Lumpur" });
@@ -73,6 +71,10 @@ export function KpiCards() {
   const now = useMinuteNow();
   const reports = useStore((s) => s.reports);
   const roadblocks = useStore((s) => s.roadblocks);
+  const status = useStore((s) => s.roadblocksStatus);
+  /** The time, but only once the roadblocks have loaded: before that, nothing may be called "on schedule". */
+  const ready = status === "ok" ? now : null;
+  const waiting = status === "failed" ? "Can't be shown right now" : "Loading…";
   const users = useStore((s) => s.users);
   const setReportViewed = useStore((s) => s.setReportViewed);
   const [open, setOpen] = useState<KpiKey | null>(null);
@@ -82,7 +84,7 @@ export function KpiCards() {
   const yesterday = now ? reports.filter((r) => isSameDay(r.createdAt, now - DAY)).length : 0;
   const viewed = reports.filter((r) => r.viewed);
   const notViewed = reports.filter((r) => !r.viewed);
-  const overdue = now ? roadblocks.filter((r) => isOverdue(r, now)) : [];
+  const overdue = ready ? roadblocks.filter((r) => isOverdue(r, ready)) : [];
 
   const subs: BarDatum[] = AREAS.map((a) => ({ label: a.name, value: SUBSCRIBER_COUNTS[a.id] ?? 0 })).sort(
     (a, b) => b.value - a.value,
@@ -93,8 +95,7 @@ export function KpiCards() {
     if (!now) return { weekly: [], monthly: [] };
     const daily = Array.from({ length: 28 }, (_, i) => {
       const t = now - (27 - i) * DAY;
-      const live = reports.filter((r) => isSameDay(r.createdAt, t)).length;
-      return { t, value: HISTORICAL[i] + live };
+      return { t, value: reports.filter((r) => isSameDay(r.createdAt, t)).length };
     });
     return {
       weekly: daily.slice(-7).map((d) => ({ label: dayLabel.format(d.t), value: d.value })),
@@ -140,9 +141,9 @@ export function KpiCards() {
         </KpiCard>
 
         <KpiCard title="Overdue roadblocks" icon={TriangleAlert} accent="bg-rose-50 text-rose-600" onOpen={() => setOpen("overdue")} className="xl:col-span-2">
-          <p className={cn("text-4xl font-bold tracking-tight tabular-nums", overdue.length && "text-rose-600")}>{now ? overdue.length : "–"}</p>
+          <p className={cn("text-4xl font-bold tracking-tight tabular-nums", overdue.length && "text-rose-600")}>{ready ? overdue.length : "–"}</p>
           <p className="mt-1 truncate text-xs text-slate-500">
-            {overdue.length ? overdue.map((o) => o.road).join(", ") : "All closures on schedule"}
+            {!ready ? waiting : overdue.length ? overdue.map((o) => o.road).join(", ") : "All closures on schedule"}
           </p>
         </KpiCard>
 
@@ -276,7 +277,7 @@ export function KpiCards() {
                     <StatusBadge status={rb.status} overdue />
                   </li>
                 ))}
-                {overdue.length === 0 && <li className="p-6 text-center text-sm text-slate-500">Nothing overdue.</li>}
+                {overdue.length === 0 && <li className="p-6 text-center text-sm text-slate-500">{ready ? "Nothing overdue." : waiting}</li>}
               </ul>
               <Button
                 className="rounded-full bg-blue-700 hover:bg-blue-800"

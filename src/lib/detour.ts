@@ -7,6 +7,9 @@ import type { ClosureSegment, DetourRoute, LatLng, Roadblock } from "./types";
  * The admin tool, the audit receipt and the public map all use these rules, so they agree.
  */
 
+/** The parts of a drawn stretch these rules look at. */
+type ClosedLine = Pick<ClosureSegment, "kind" | "path">;
+
 /** Every part of a detour stays this close to the roadblock pin (the blocked zone is at most 1 km). */
 export const DETOUR_REACH_M = 2000;
 /** The whole detour can be at most this long. */
@@ -81,7 +84,7 @@ export function detourLengthProblem(totalM: number): string | null {
  * How many metres of the detour run on (within 15 m of) a fully closed stretch.
  * Partial stretches are left out: some lanes are still open there.
  */
-export function closedOverlapM(path: LatLng[], segments: ClosureSegment[] | undefined): number {
+export function closedOverlapM(path: LatLng[], segments: ClosedLine[] | undefined): number {
   const closed = (segments ?? []).filter((s) => s.kind === "full" && s.path.length >= 2);
   if (!closed.length) return 0;
   let overlap = 0;
@@ -101,12 +104,12 @@ export function closedOverlapM(path: LatLng[], segments: ClosureSegment[] | unde
 }
 
 /** True when the detour drives along a road this roadblock fully closes. */
-export function usesClosedRoad(path: LatLng[], segments: ClosureSegment[] | undefined): boolean {
+export function usesClosedRoad(path: LatLng[], segments: ClosedLine[] | undefined): boolean {
   return closedOverlapM(path, segments) > CLOSED_OVERLAP_MAX_M;
 }
 
 /** Before saving: a reason the roadblock's detour can't be kept, or null when it is fine. */
-export function detourProblem(rb: Roadblock): string | null {
+export function detourProblem(rb: LatLng & { segments?: ClosedLine[]; detourRoute?: { path: LatLng[] } | null }): string | null {
   const route = rb.detourRoute;
   if (!route) return null;
   if (usesClosedRoad(route.path, rb.segments)) {

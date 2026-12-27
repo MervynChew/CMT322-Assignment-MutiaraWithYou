@@ -412,6 +412,7 @@ const NEARBY_M = 1500;
  */
 export function StationLine() {
   const roadblocks = useStore((s) => s.roadblocks);
+  const loaded = useStore((s) => s.roadblocksStatus === "ok");
   const [start, setStart] = useState<(typeof STARTS)[number]>("S31");
   const [selected, setSelected] = useState<string>("S31");
   // Bumped on every tap so choosing the same station again replays the trip.
@@ -485,7 +486,7 @@ export function StationLine() {
         </div>
 
         {/* Selected station details */}
-        <StationDetails key={selected} station={station} nearby={nearby.map((r) => r.road)} stops={stops} start={startStation} distanceM={lineDistance(path)} />
+        <StationDetails key={selected} station={station} nearby={loaded ? nearby.map((r) => r.road) : null} stops={stops} start={startStation} distanceM={lineDistance(path)} />
       </div>
     </section>
   );
@@ -499,7 +500,8 @@ function StationDetails({
   distanceM,
 }: {
   station: Station;
-  nearby: string[];
+  /** Roads with a roadblock near the station, or null while we don't know. */
+  nearby: string[] | null;
   stops: number;
   start: Station;
   distanceM: number;
@@ -580,8 +582,8 @@ function StationDetails({
           <dt className="flex items-center gap-1 text-slate-500">
             <Construction className="size-3" /> Roadblocks nearby
           </dt>
-          <dd className={cn("mt-0.5 text-lg font-bold tabular-nums", nearby.length ? "text-amber-700" : "text-slate-900")}>{nearby.length}</dd>
-          <p className="truncate text-[11px] text-slate-500">{nearby.length ? nearby.join(", ") : `None within ${formatDistance(NEARBY_M)}`}</p>
+          <dd className={cn("mt-0.5 text-lg font-bold tabular-nums", nearby?.length ? "text-amber-700" : "text-slate-900")}>{nearby?.length ?? "–"}</dd>
+          {nearby && <p className="truncate text-[11px] text-slate-500">{nearby.length ? nearby.join(", ") : `None within ${formatDistance(NEARBY_M)}`}</p>}
         </div>
       </dl>
     </div>

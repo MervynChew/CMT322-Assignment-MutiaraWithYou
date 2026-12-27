@@ -115,6 +115,18 @@ export type Roadblock = LatLng & {
   lastUpdated: string; // ISO
 };
 
+/**
+ * The roadblocks on the public map as the server read them: ready, or the database could not be
+ * reached. `readAt` is when (milliseconds), so an older answer never replaces a newer one.
+ */
+export type RoadblockFeed = { readAt: number } & ({ status: "ok"; roadblocks: Roadblock[] } | { status: "failed" });
+
+/** The past roadblocks as the server read them, only ever sent to an admin. `readAt`: see RoadblockFeed. */
+export type PastRoadblockFeed = { readAt: number } & ({ status: "ok"; past: ArchivedRoadblock[] } | { status: "failed" });
+
+/** Has the list arrived? Until it is "ok", the screens must not say that there are no roadblocks. */
+export type RoadblocksStatus = "loading" | RoadblockFeed["status"];
+
 export type ReportCategory =
   | "inaccurate-status"
   | "wrong-period"

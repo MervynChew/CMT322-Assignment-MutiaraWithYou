@@ -5,6 +5,7 @@ import { BellRing, ChevronRight, LogIn, MapPin, Plus, Radar, Settings2 } from "l
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/areas";
+import { activeClosuresText } from "@/lib/closure-type";
 import { useSaveNotification } from "@/hooks/use-save-notification";
 import { useCurrentUser, useStore } from "@/store/useStore";
 
@@ -33,6 +34,7 @@ const notice = "flex flex-col items-start gap-3 rounded-2xl bg-slate-50 p-4 sm:f
 export function Subscriptions() {
   const role = useStore((s) => s.role);
   const roadblocks = useStore((s) => s.roadblocks);
+  const status = useStore((s) => s.roadblocksStatus);
   const saveNotification = useSaveNotification();
   const user = useCurrentUser();
 
@@ -93,7 +95,7 @@ export function Subscriptions() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate leading-tight font-medium text-slate-900">{area.name}</span>
                   <span className={cn("block text-[13px]", count ? "text-amber-700" : "text-slate-500")}>
-                    {count === 0 ? "No active closures" : `${count} active closure${count > 1 ? "s" : ""}`}
+                    {activeClosuresText(status, count)}
                   </span>
                 </span>
                 <ChevronRight className="size-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-600" />

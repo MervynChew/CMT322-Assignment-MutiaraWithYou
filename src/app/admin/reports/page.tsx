@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { PastRoadblocksSync, RoadblocksSync } from "@/components/layout/roadblocks-sync";
 import { AdminOnly } from "@/components/modules/gov/admin-only";
 import { ReportsWorkspace } from "@/components/modules/gov/reports-workspace";
 
@@ -11,6 +12,8 @@ export const metadata: Metadata = { title: "Reports" };
 export default function AdminReportsPage() {
   return (
     <AdminOnly>
+      <RoadblocksSync />
+      <PastRoadblocksSync />
       {/* ?ticket=RPT-xxxx deep links use useSearchParams, which needs a Suspense boundary. */}
       <Suspense>
         <ReportsWorkspace />

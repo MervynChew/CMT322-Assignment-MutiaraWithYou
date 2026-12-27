@@ -5,6 +5,8 @@ import { z } from "zod";
 import { announcementEditorProblem } from "@/lib/auth/admin-access";
 import { getAdminCheck } from "@/lib/data/admin";
 import { ANNOUNCEMENT_PDF_BUCKET, ANNOUNCEMENTS_TAG } from "@/lib/data/announcement-feed";
+import { ROADBLOCKS_TAG, STALE_CHANGE, staleChangeMessage, toChangePayload } from "@/lib/data/roadblock-feed";
+import { closedDays, matchProblem, type PostedRoadblock } from "@/lib/post-match";
 import { createClient } from "@/lib/supabase/server";
 import {
   announcementFields,
@@ -15,9 +17,11 @@ import {
   type AnnouncementField,
   type AnnouncementInput,
 } from "@/lib/validation/announcement";
+import { parseRoadblockChanges, type RoadblockChange } from "@/lib/validation/roadblock";
 
 /**
- * Publish, edit and delete announcements. Only an admin who typed the 6-digit code in this session
+ * Publish, edit and delete announcements, and save a post from the Post tab (announcements together
+ * with roadblocks). Only an admin who typed the 6-digit code in this session
  * may do it. Next.js checks that each call comes from our own site, but anyone can still call a
  * Server Action without our form, so every action checks the person and the input again here.
  * The database checks the same rule once more (Row Level Security, migration create_announcements).
@@ -200,22 +204,70 @@ export async function deleteAnnouncement(id: string): Promise<AnnouncementResult
   return { ok: true };
 }
 
-export type PostResult = { ok: true; published: number } | { ok: false; message: string };
+/**
+ * Another admin was faster with one of these roadblocks, so the database stopped the post.
+ * Look at how they are now, to tell this admin which road it is about.
+ */
+async function staleMessage(supabase: Supabase, changes: RoadblockChange[]): Promise<string> {
+  const ids = changes.flatMap((c) => (c.kind === "add" ? [] : [c.id]));
+  const { data } = await supabase
+    .from("roadblocks")
+    .select("id, road, archive_reason")
+    .in("id", ids)
+    .overrideTypes<{ id: string; road: string; archive_reason: string | null }[], { merge: false }>();
+  return staleChangeMessage(changes, data ?? []);
+}
 
 /**
- * The Post tab: publishes all the queued announcements of one post, together or not at all.
- * They come in one request ("count", "0.title", "0.pdf", "1.title", ...). Every announcement and
- * PDF is checked before anything is saved. The rows are saved in one insert, which the database
- * runs as one step: all rows or none. If that fails, the PDFs uploaded for them are deleted again.
+ * Where the roadblocks of this post are, and which days they close the road. A "remove" sends only
+ * an id, so we look up its area. null when the database can't be read.
+ */
+async function postedInDatabase(supabase: Supabase, changes: RoadblockChange[]): Promise<PostedRoadblock[] | null> {
+  const removed = changes.flatMap((c) => (c.kind === "remove" ? [c.id] : []));
+  const posted = changes.flatMap((c) =>
+    c.kind === "remove" ? [] : [{ areaId: c.roadblock.areaId, days: closedDays(c.kind, c.roadblock) }],
+  );
+  if (removed.length === 0) return posted;
+  const { data, error } = await supabase
+    .from("roadblocks")
+    .select("area_id")
+    .in("id", removed)
+    .overrideTypes<{ area_id: string }[], { merge: false }>();
+  if (error) {
+    console.error("[announcements] could not read the removed roadblocks", error.code);
+    return null;
+  }
+  return [...posted, ...data.map((row) => ({ areaId: row.area_id, days: null }))];
+}
+
+export type PostResult = { ok: true; published: number; roadblocks: number } | { ok: false; message: string };
+
+/**
+ * The Post tab: saves one post, its announcements and its roadblock changes (add, edit, mark as done,
+ * remove, restore), together or not at all. It may have only roadblock changes, or only announcements.
+ * They come in one request: "count", "0.title", "0.pdf", "1.title", ... and "roadblocks" (JSON text).
+ * Everything is checked before anything is saved. The database function publish_post then saves it
+ * all in one step, so the public never reads about a closure that is not on the map. If that fails,
+ * the PDFs uploaded for the post are deleted again.
  */
 export async function publishPost(form: FormData): Promise<PostResult> {
   const denied = await editorProblem();
   if (denied) return { ok: false, message: denied.message };
 
-  // Check everything first: the fields of every announcement, then the bytes of every PDF.
+  // Check everything first: every announcement, every roadblock, then the bytes of every PDF.
   if (!(form instanceof FormData)) return { ok: false, message: "We couldn't publish the post. Try again." };
-  const post = parsePost(form);
+  const roadblocks = parseRoadblockChanges(form.get("roadblocks"));
+  if (!roadblocks.ok) return roadblocks;
+  const post = parsePost(form, roadblocks.changes.length);
   if (!post.ok) return post;
+  const supabase = await createClient({ timeoutMs: UPLOAD_TIMEOUT_MS });
+  // An announcement must fit the roadblocks it is posted with: their location, and around their dates.
+  const posted = await postedInDatabase(supabase, roadblocks.changes);
+  if (!posted) return { ok: false, message: "We couldn't publish the post, so nothing was changed. Try again." };
+  for (const [i, item] of post.items.entries()) {
+    const mismatch = matchProblem(item.data, posted);
+    if (mismatch) return { ok: false, message: `Announcement ${i + 1}: ${mismatch.message}` };
+  }
   const pdfs: (Pdf | null)[] = [];
   for (const [i, item] of post.items.entries()) {
     const pdf = await readPdf(item.pdf);
@@ -224,7 +276,6 @@ export async function publishPost(form: FormData): Promise<PostResult> {
   }
 
   // Upload the PDFs one by one. If one fails, delete the ones already uploaded and stop.
-  const supabase = await createClient({ timeoutMs: UPLOAD_TIMEOUT_MS });
   const paths: (string | null)[] = [];
   for (const pdf of pdfs) {
     const path = pdf ? await uploadPdf(supabase, pdf) : null;
@@ -235,15 +286,23 @@ export async function publishPost(form: FormData): Promise<PostResult> {
     paths.push(path);
   }
 
-  // One insert for all the rows.
-  const rows = post.items.map((item, i) => ({ ...toRow(item.data), pdf_path: paths[i], pdf_name: pdfs[i]?.name ?? null }));
-  const { error } = await supabase.from("announcements").insert(rows);
+  // One call saves everything, or nothing.
+  const { error } = await supabase.rpc("publish_post", {
+    new_announcements: post.items.map((item, i) => ({ ...toRow(item.data), pdf_path: paths[i], pdf_name: pdfs[i]?.name ?? null })),
+    roadblock_changes: roadblocks.changes.map(toChangePayload),
+  });
   if (error) {
     console.error("[announcements] post failed", error.code);
     await removePdfs(supabase, paths);
+    if (error.code === STALE_CHANGE) {
+      updateTag(ROADBLOCKS_TAG); // also sends this admin the newest lists
+      return { ok: false, message: await staleMessage(supabase, roadblocks.changes) };
+    }
     return { ok: false, message: "We couldn't publish the post, so nothing was changed. Try again." };
   }
 
+  // Clear both cached lists, so every page shows the post now.
   updateTag(ANNOUNCEMENTS_TAG);
-  return { ok: true, published: rows.length };
+  updateTag(ROADBLOCKS_TAG);
+  return { ok: true, published: post.items.length, roadblocks: roadblocks.changes.length };
 }

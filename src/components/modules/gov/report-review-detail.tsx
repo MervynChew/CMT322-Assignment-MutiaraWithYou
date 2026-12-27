@@ -20,7 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ClosureBadge, StatusBadge } from "@/components/shared/status-badges";
 import { cn } from "@/lib/utils";
-import { AREAS, REPORTER_NAMES, reporterName } from "@/lib/mock-data";
+import { AREAS, reporterName } from "@/lib/mock-data";
 import { formatDistance } from "@/lib/geo";
 import { formatDateTime, isOverdue, relativeTime } from "@/lib/time";
 import type { ArchivedRoadblock, Report, Roadblock } from "@/lib/types";
@@ -29,9 +29,7 @@ import { findRoadblock, useStore } from "@/store/useStore";
 import { categoryLabel, HandlingLog, ReportSheet } from "@/components/shared/report-paper";
 
 function reporterEmail(userId: string, users: { id: string; email: string }[]) {
-  const known = users.find((u) => u.id === userId)?.email;
-  if (known) return known;
-  return `${(REPORTER_NAMES[userId] ?? "citizen").toLowerCase().replace(/\s+/g, ".")}@gmail.com`;
+  return users.find((u) => u.id === userId)?.email ?? "Not available";
 }
 
 /* ---------- Summary frame ---------- */

@@ -46,6 +46,7 @@ import { updateProfile } from "@/lib/actions/profile";
 import { OFFLINE } from "@/lib/switch-saver";
 import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/areas";
+import { activeClosuresText } from "@/lib/closure-type";
 import { initialsOf } from "@/lib/initials";
 import { formatPhone } from "@/lib/phone";
 import { formatDate, relativeTime } from "@/lib/time";
@@ -157,7 +158,7 @@ function ProfileHeader({ user, onEdit }: { user: User; onEdit: () => void }) {
   const viewer = useStore((s) => s.viewer);
   const memberSince = viewer && viewer.role !== "guest" ? viewer.memberSince : null;
   const reports = useStore((s) => s.reports);
-  // Only this person's own reports: a new account starts at 0, and the sample reports never count.
+  // Only this person's own reports: a new account starts at 0.
   // Reports stay in this browser tab until FR-16 saves them in Supabase; then count them in the database.
   const filed = reports.filter((r) => r.userId === user.id).length;
   const channels = [user.notifications.email, user.notifications.whatsapp && !!user.phone, user.notifications.sms && !!user.phone].filter(Boolean).length;
@@ -216,6 +217,7 @@ function ProfileHeader({ user, onEdit }: { user: User; onEdit: () => void }) {
 
 function SmartLocations({ user }: { user: User }) {
   const roadblocks = useStore((s) => s.roadblocks);
+  const status = useStore((s) => s.roadblocksStatus);
   const followArea = useFollowArea();
   const saveNotification = useSaveNotification();
   const on = user.notifications.smartLocation;
@@ -251,7 +253,7 @@ function SmartLocations({ user }: { user: User }) {
                       <span className="min-w-0 flex-1">
                         <span className="block text-[15px] leading-tight font-medium text-slate-900">{a.name}</span>
                         <span className={cn("block text-sm", active ? "text-amber-700" : "text-slate-500")}>
-                          {active ? `${active} active closure${active > 1 ? "s" : ""}` : "No active closures"}
+                          {activeClosuresText(status, active)}
                         </span>
                       </span>
                       <BigSwitch small id={`sw-${a.id}`} checked={followed} onCheckedChange={(v) => void followArea(a.id, v)} />
