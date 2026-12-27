@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, CalendarDays, Download, ExternalLink, FileText, Megaphone, UserRound } from "lucide-react";
+import { ArrowLeft, CalendarDays, Download, ExternalLink, FileText, MapPin, Megaphone, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { areaText } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { formatDate, formatDateTime, formatShortDate } from "@/lib/time";
 import type { Announcement } from "@/lib/types";
@@ -17,6 +18,18 @@ export const PRIORITY: Record<Announcement["priority"], { label: string; dot: st
 export function periodText(a: Pick<Announcement, "periodStart" | "periodEnd">) {
   if (!a.periodStart) return null;
   return a.periodEnd ? `${formatShortDate(a.periodStart)} – ${formatDate(a.periodEnd)}` : `From ${formatDate(a.periodStart)}`;
+}
+
+/** One short fact in the announcement: a small label with its value under it. */
+function Fact({ icon: Icon, label, className, children }: { icon: typeof MapPin; label: string; className?: string; children: React.ReactNode }) {
+  return (
+    <div className={cn("min-w-0", className)}>
+      <dt className="flex items-center gap-1.5 text-xs text-slate-500">
+        <Icon className="size-3.5 shrink-0 text-blue-600 max-[359px]:hidden" /> {label}
+      </dt>
+      <dd className="mt-0.5 text-[13px] leading-snug font-medium text-slate-900">{children}</dd>
+    </div>
+  );
 }
 
 /** Announcement details with an in-dialog PDF viewer. */
@@ -42,53 +55,50 @@ export function AnnouncementDialog({
     <Dialog open={a !== null} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          "gap-0 overflow-hidden rounded-3xl p-0 transition-[max-width] duration-300",
-          viewing ? "sm:max-w-4xl" : "sm:max-w-lg",
+          // grid-cols-1 keeps the content as wide as the dialog, so a long PDF name is cut with "…".
+          "grid-cols-1 gap-0 overflow-hidden rounded-3xl p-0 transition-[max-width] duration-300",
+          viewing
+            ? "sm:max-w-4xl"
+            : "sm:max-w-lg *:data-[slot=dialog-close]:text-white *:data-[slot=dialog-close]:hover:bg-white/20 *:data-[slot=dialog-close]:hover:text-white",
         )}
       >
         {a && !viewing && (
-          <>
-            <div className={cn("bg-gradient-to-br px-6 pt-6 pb-5 text-white", p.band)}>
+          // A long notice scrolls under its title, so the title and the close button always stay on screen.
+          <div className="flex max-h-[85dvh] flex-col">
+            <div className={cn("shrink-0 bg-linear-to-br px-5 pt-6 pb-5 text-white sm:px-6", p.band)}>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold">
                 <Megaphone className="size-3" /> {p.label}
               </span>
               <DialogHeader className="mt-3 text-left">
-                <DialogTitle className="text-2xl leading-tight text-white">{a.title}</DialogTitle>
+                <DialogTitle className="text-xl leading-tight wrap-anywhere text-white sm:text-2xl">{a.title}</DialogTitle>
                 <DialogDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-white/80">
                   <span className="inline-flex items-center gap-1"><UserRound className="size-3.5" /> {a.author}</span>
                   <span>Posted {formatDateTime(a.date)}</span>
                 </DialogDescription>
               </DialogHeader>
             </div>
-            <div className="space-y-4 p-6">
-              {period && (
-                <div className="flex items-center gap-3 rounded-2xl bg-slate-50 p-3">
-                  <span className="flex size-9 items-center justify-center rounded-xl bg-white text-blue-700 shadow-sm">
-                    <CalendarDays className="size-4" />
-                  </span>
-                  <div>
-                    <p className="text-xs text-slate-500">Effective period</p>
-                    <p className="text-sm font-medium">{period}</p>
-                  </div>
-                </div>
-              )}
-              <p className="text-[15px] leading-relaxed whitespace-pre-line text-slate-700">{a.body}</p>
+            <div className="min-h-0 space-y-4 overflow-y-auto p-5 sm:p-6">
+              <dl className={cn("grid gap-3 rounded-2xl bg-blue-50/60 px-3.5 py-2.5 ring-1 ring-blue-100", period && "grid-cols-2")}>
+                <Fact icon={MapPin} label="Affected location">{areaText(a.areaIds)}</Fact>
+                {period && <Fact icon={CalendarDays} label="Effective period" className="border-l border-blue-100 pl-3">{period}</Fact>}
+              </dl>
+              <p className="text-[15px] leading-relaxed wrap-anywhere whitespace-pre-line text-slate-700">{a.body}</p>
               {a.pdfName && (
                 <div className="flex items-center gap-3 rounded-2xl border border-red-100 bg-red-50/40 p-3">
-                  <span className="flex size-11 items-center justify-center rounded-xl bg-red-600 text-[10px] font-bold text-white">PDF</span>
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-600 text-[10px] font-bold text-white">PDF</span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{a.pdfName}</p>
-                    <p className="text-xs text-slate-500">{a.pdfUrl ? "Attached document" : "Preview not available"}</p>
+                    <p className="truncate text-sm font-medium" title={a.pdfName}>{a.pdfName}</p>
+                    <p className="truncate text-xs text-slate-500">{a.pdfUrl ? "Attached document" : "Preview not available"}</p>
                   </div>
                   {a.pdfUrl && (
-                    <Button size="sm" className="rounded-full bg-blue-700 hover:bg-blue-800" onClick={() => setViewing(true)}>
-                      <FileText /> View PDF
+                    <Button size="sm" className="shrink-0 rounded-full bg-blue-700 hover:bg-blue-800" onClick={() => setViewing(true)} aria-label="View PDF">
+                      <FileText /> View<span className="max-sm:hidden"> PDF</span>
                     </Button>
                   )}
                 </div>
               )}
             </div>
-          </>
+          </div>
         )}
 
         {a && viewing && a.pdfUrl && (

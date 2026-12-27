@@ -1,9 +1,10 @@
 import type { NotificationResult } from "@/lib/actions/profile";
+import { createSwitchSaver } from "@/lib/switch-saver";
 import type { Notifications } from "@/lib/types";
 
-type Key = keyof Notifications;
+export { OFFLINE } from "@/lib/switch-saver";
 
-export const OFFLINE = "We can't reach our server. Check your connection and try again.";
+type Key = keyof Notifications;
 
 type Parts = {
   /** Shows one switch on screen (the store's setNotification). */
@@ -14,38 +15,15 @@ type Parts = {
   fail: (message: string) => void;
 };
 
-/**
- * Saves notification switches. A tap moves the switch at once, then the server saves it:
- * - saved: the switch shows what the database now holds;
- * - refused or no connection: the switch flips back and a message says why;
- * - two quick taps on one switch: only the newest tap's answer counts, so the last tap wins.
- * Resolves true only when this tap was saved and is still the newest one.
- */
+/** Saves the notification switches. How a tap, a failure and quick taps work: see switch-saver.ts. */
 export function createNotificationSaver({ show, save, fail }: Parts) {
-  let taps = 0;
-  const newest: Partial<Record<Key, number>> = {};
-
-  return async function saveNotification(key: Key, value: boolean): Promise<boolean> {
-    const tap = ++taps;
-    newest[key] = tap;
-    show(key, value);
-
-    let result: NotificationResult;
-    try {
-      result = await save({ key, value });
-    } catch {
-      result = { ok: false, error: OFFLINE };
-    }
-
-    // A newer tap on this switch is in charge now: its answer decides what shows.
-    if (newest[key] !== tap) return false;
-    if (!result.ok) {
-      show(key, !value);
-      fail(result.error);
-      return false;
-    }
-    // Only this switch: the answer may hold an old value for a switch tapped just after.
-    show(key, result.notifications[key]);
-    return true;
-  };
+  return createSwitchSaver<Key>({
+    show,
+    fail,
+    save: async (key, value) => {
+      const result = await save({ key, value });
+      // Only this switch: the answer may hold an old value for a switch tapped just after.
+      return result.ok ? { ok: true, value: result.notifications[key] } : result;
+    },
+  });
 }

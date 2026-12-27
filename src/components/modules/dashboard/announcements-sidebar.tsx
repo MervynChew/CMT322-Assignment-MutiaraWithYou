@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, ChevronRight, CloudOff, FileText, Megaphone } from "lucide-react";
+import { CalendarDays, ChevronRight, CloudOff, MapPin, Megaphone } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { areaText } from "@/lib/areas";
 import { cn } from "@/lib/utils";
 import { formatShortDate, relativeTime } from "@/lib/time";
 import type { Announcement, AnnouncementFeed } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
+import { PdfChip } from "@/components/shared/pdf-chip";
 
 /** The list, once the server has read it; null while it is still loading. */
 export const feedItems = (feed: AnnouncementFeed | null): Announcement[] => (feed?.status === "ok" ? feed.announcements : []);
@@ -62,20 +64,17 @@ export function AnnouncementList({
                 <ChevronRight className="mt-0.5 size-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-blue-600" />
               </h3>
               <p className="mt-1 line-clamp-3 text-sm text-slate-600">{a.body}</p>
-              {(period || a.pdfName) && (
-                <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                  {period && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-slate-600 ring-1 ring-slate-200">
-                      <CalendarDays className="size-3" /> {period}
-                    </span>
-                  )}
-                  {a.pdfName && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-red-700 ring-1 ring-red-100">
-                      <FileText className="size-3" /> {a.pdfName}
-                    </span>
-                  )}
-                </div>
-              )}
+              <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-slate-600 ring-1 ring-slate-200">
+                  <MapPin className="size-3 shrink-0" /> {areaText(a.areaIds, 2)}
+                </span>
+                {period && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-slate-600 ring-1 ring-slate-200">
+                    <CalendarDays className="size-3" /> {period}
+                  </span>
+                )}
+                {a.pdfName && <PdfChip name={a.pdfName} />}
+              </div>
             </button>
           </li>
         );

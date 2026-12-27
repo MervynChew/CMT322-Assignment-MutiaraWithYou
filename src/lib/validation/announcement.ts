@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AREAS, isAreaId } from "@/lib/areas";
 import { malaysiaDay } from "@/lib/time";
 import type { Announcement } from "@/lib/types";
 
@@ -16,6 +17,8 @@ import type { Announcement } from "@/lib/types";
 export const ANNOUNCEMENT_PDF_MAX_BYTES = 4 * 1024 * 1024;
 /** At most this many announcements in one post from the Post tab. */
 export const MAX_POST_ANNOUNCEMENTS = 5;
+/** What the form sends when the admin picks "All areas". The database keeps it as an empty list. */
+export const ALL_AREAS = "all";
 
 const PERIOD_ERROR = { path: ["period"] };
 
@@ -34,6 +37,23 @@ const optionalDay = z
   .refine((v) => v === "" || isRealDay(v), "Pick a real date.")
   .transform((v) => v || null);
 
+const PICK_AREAS = "Pick the affected location, or All areas.";
+
+/**
+ * The affected location: "all" on its own, or one or more areas from our list. Picking nothing is
+ * refused, so a forgotten location never becomes "all areas".
+ * Saved as area ids in the order of our list, each once; an empty list means all areas.
+ */
+const areaChoice = z
+  .array(z.string({ error: PICK_AREAS }), { error: PICK_AREAS })
+  .min(1, PICK_AREAS)
+  .refine((ids) => ids.every(isAreaId) || (ids.length === 1 && ids[0] === ALL_AREAS), PICK_AREAS)
+  .transform((ids) => {
+    const picked = AREAS.map((a) => a.id).filter((id) => ids.includes(id));
+    // All 11 picked one by one is the same as "all areas". For "all" itself, picked is already empty.
+    return picked.length === AREAS.length ? [] : picked;
+  });
+
 export const announcementSchema = z
   .object({
     title: z
@@ -47,6 +67,7 @@ export const announcementSchema = z
       .min(10, "Add a few details.")
       .max(2000, "Keep the details to 2,000 characters or fewer."),
     priority: z.enum(["info", "important", "urgent"], { error: "Pick a priority." }),
+    areaIds: areaChoice,
     // Both dates report to one "period" spot on the form, under the two date boxes.
     periodStart: optionalDay,
     periodEnd: optionalDay,
@@ -62,7 +83,7 @@ export const announcementSchema = z
 export type AnnouncementInput = z.output<typeof announcementSchema>;
 
 /** The spots on the form where a message can show. Both date boxes share "period". */
-export type AnnouncementField = "title" | "body" | "priority" | "period" | "pdf";
+export type AnnouncementField = "title" | "body" | "priority" | "areaIds" | "period" | "pdf";
 
 /** Checks the form fields. On a problem: the first message, and the spot on the form it belongs to. */
 export function parseAnnouncement(
@@ -74,14 +95,15 @@ export function parseAnnouncement(
   const key = issue?.path[0];
   const field =
     key === "periodStart" || key === "periodEnd" || key === "period" ? "period"
-    : key === "title" || key === "body" || key === "priority" ? key
+    : key === "title" || key === "body" || key === "priority" || key === "areaIds" ? key
     : undefined;
   return { ok: false, message: issue?.message ?? "Check the form and try again.", field };
 }
 
 /**
- * The five text fields from the form the browser sent. A missing field becomes "" (so the
+ * The fields from the form the browser sent. A missing text becomes "" (so the
  * schema gives its normal message); a file sent in a text field stays a file and is refused.
+ * "areaIds" is there once for each area picked, so all of them are read.
  * In a post, each announcement's fields start with its number: "0.title", "1.title", ...
  */
 export function announcementFields(form: FormData, prefix = "") {
@@ -90,13 +112,14 @@ export function announcementFields(form: FormData, prefix = "") {
     title: field("title"),
     body: field("body"),
     priority: field("priority"),
+    areaIds: form.getAll(`${prefix}areaIds`),
     periodStart: field("periodStart"),
     periodEnd: field("periodEnd"),
   };
 }
 
 /** What the admin typed in the form. Days are the start of that day in Malaysia (ISO). */
-export type AnnouncementDraft = Pick<Announcement, "title" | "body" | "priority" | "periodStart" | "periodEnd"> & {
+export type AnnouncementDraft = Pick<Announcement, "title" | "body" | "priority" | "areaIds" | "periodStart" | "periodEnd"> & {
   /** A PDF the admin just picked, still in the browser. Absent when the PDF did not change. */
   pdfFile?: File;
 };
@@ -116,6 +139,7 @@ function writeDraft(form: FormData, draft: AnnouncementDraft, prefix: string) {
   form.set(`${prefix}title`, draft.title);
   form.set(`${prefix}body`, draft.body);
   form.set(`${prefix}priority`, draft.priority);
+  for (const id of draft.areaIds.length ? draft.areaIds : [ALL_AREAS]) form.append(`${prefix}areaIds`, id);
   form.set(`${prefix}periodStart`, draft.periodStart ? malaysiaDay(draft.periodStart) : "");
   form.set(`${prefix}periodEnd`, draft.periodEnd ? malaysiaDay(draft.periodEnd) : "");
   if (draft.pdfFile) form.set(`${prefix}pdf`, draft.pdfFile);

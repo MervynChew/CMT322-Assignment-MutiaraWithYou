@@ -123,8 +123,8 @@ describe("roadClickProblem: is the click on a road, not on a building?", () => {
 });
 
 describe("adminToolProblem: who may use the road drawing tool", () => {
-  const citizen: Viewer = { role: "public", id: "citizen-id", name: "Aisyah", email: "a@example.com", phone: "", memberSince: null, notifications: NOTIFICATION_DEFAULTS };
-  const admin: Viewer = { role: "admin", id: "admin-id", name: "Ops", email: "o@example.com", phone: "", memberSince: null, notifications: NOTIFICATION_DEFAULTS };
+  const citizen: Viewer = { role: "public", id: "citizen-id", name: "Aisyah", email: "a@example.com", phone: "", memberSince: null, notifications: NOTIFICATION_DEFAULTS, followedAreas: [] };
+  const admin: Viewer = { role: "admin", id: "admin-id", name: "Ops", email: "o@example.com", phone: "", memberSince: null, notifications: NOTIFICATION_DEFAULTS, followedAreas: [] };
 
   test("a guest is refused", () => {
     expect(adminToolProblem({ role: "guest" }, "not-admin")).toBe("Your session has ended. Sign in again.");

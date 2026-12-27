@@ -3,37 +3,48 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { CalendarDays, CloudOff, Eye, FileText, Loader2, Megaphone, Pencil, Plus, Radio, Search, Send, Siren, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronRight, CircleDot, Clock3, CloudOff, Eye, FileText, History, Loader2, MapPin, Megaphone, Pencil, Plus, Radio, Send, Siren, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
 import { createAnnouncement, deleteAnnouncement, updateAnnouncement } from "@/lib/actions/announcements";
+import { announcementRows, lifecycle, type AnnouncementFilters, type AnnouncementLife } from "@/lib/announcement-table";
+import { areaText } from "@/lib/areas";
+import { nextSort, pageOf } from "@/lib/table";
 import { cn } from "@/lib/utils";
 import { formatDateTime, relativeTime } from "@/lib/time";
 import type { Announcement, AnnouncementFeed } from "@/lib/types";
 import { announcementFormData } from "@/lib/validation/announcement";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useStore } from "@/store/useStore";
-import { AdminPageHeader, HeaderStat, Panel } from "./admin-shell";
+import { AdminPageHeader, HeaderStat } from "./admin-shell";
+import { AdminTable, AdminTableCard, AdminTableFilters, AdminTableFooter, AdminTableMessage, FilterSelect, SortHead, TableChip } from "./admin-table";
 import { AnnouncementForm, type AnnouncementValues } from "./announcement-form";
 
-type Lifecycle = "all" | "active" | "upcoming" | "expired";
+const LIFE: Record<AnnouncementLife, { label: string; chip: string; Icon: typeof Eye }> = {
+  active: { label: "Active", chip: "bg-emerald-50 text-emerald-700", Icon: CircleDot },
+  upcoming: { label: "Upcoming", chip: "bg-blue-50 text-blue-700", Icon: Clock3 },
+  expired: { label: "Expired", chip: "bg-slate-100 text-slate-500", Icon: History },
+};
 
-function lifecycle(a: Announcement, now: number): Exclude<Lifecycle, "all"> {
-  const start = a.periodStart ? new Date(a.periodStart).getTime() : new Date(a.date).getTime();
-  const end = a.periodEnd ? new Date(a.periodEnd).getTime() + 86_400_000 : Infinity;
-  if (now < start) return "upcoming";
-  if (now > end) return "expired";
-  return "active";
+const NO_FILTERS: AnnouncementFilters = { q: "", priority: "all", life: "all", sort: { key: "date", dir: "desc" } };
+
+function PriorityChip({ priority }: { priority: Announcement["priority"] }) {
+  const p = PRIORITY[priority];
+  return (
+    <TableChip className={p.chip}>
+      <span className={cn("size-1.5 rounded-full", p.dot)} /> {p.label}
+    </TableChip>
+  );
 }
 
-const LIFECYCLE_CHIP: Record<Exclude<Lifecycle, "all">, string> = {
-  active: "bg-emerald-50 text-emerald-700",
-  upcoming: "bg-slate-100 text-slate-600",
-  expired: "bg-slate-100 text-slate-400",
-};
+/** Empty until the browser knows the time. */
+function LifeChip({ life }: { life: AnnouncementLife | null }) {
+  if (!life) return null;
+  const { label, chip, Icon } = LIFE[life];
+  return <TableChip className={chip}><Icon /> {label}</TableChip>;
+}
 
 /**
  * The admin's list of announcements, read on the server from the database (`feed`).
@@ -46,9 +57,8 @@ export function AnnouncementsManager({ feed }: { feed: AnnouncementFeed }) {
   const loaded = feed.status === "ok";
   const queued = useStore((s) => s.pendingAnnouncements.length);
 
-  const [q, setQ] = useState("");
-  const [priority, setPriority] = useState<"all" | Announcement["priority"]>("all");
-  const [life, setLife] = useState<Lifecycle>("all");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [page, setPage] = useState(0);
   const [composing, setComposing] = useState(false);
   const [editing, setEditing] = useState<Announcement | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -90,13 +100,17 @@ export function AnnouncementsManager({ feed }: { feed: AnnouncementFeed }) {
     });
   }
 
-  const needle = q.trim().toLowerCase();
-  const rows = announcements.filter(
-    (a) =>
-      (priority === "all" || a.priority === priority) &&
-      (life === "all" || (now !== null && lifecycle(a, now) === life)) &&
-      (!needle || a.title.toLowerCase().includes(needle) || a.body.toLowerCase().includes(needle)),
-  );
+  const { q, priority, life, sort } = filters;
+  const rows = announcementRows(announcements, filters, now);
+  const { rows: visible, page: current, pages } = pageOf(rows, page);
+  const filtersActive = q !== "" || priority !== "all" || life !== "all";
+
+  /** Change one filter and go back to the first page. */
+  function filterBy(change: Partial<AnnouncementFilters>) {
+    setFilters((f) => ({ ...f, ...change }));
+    setPage(0);
+  }
+  const sortBy = (key: typeof sort.key) => setFilters((f) => ({ ...f, sort: nextSort(f.sort, key) }));
 
   const activeNow = now ? announcements.filter((a) => lifecycle(a, now) === "active").length : 0;
 
@@ -135,85 +149,126 @@ export function AnnouncementsManager({ feed }: { feed: AnnouncementFeed }) {
           </div>
         )}
 
-        <Panel bodyClassName="p-0">
-          <div className="flex flex-wrap items-center gap-3 rounded-t-3xl border-b border-blue-100/70 bg-linear-to-r from-blue-50/60 to-white p-4">
-            <div className="relative min-w-[220px] flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search announcements…" className="h-9 rounded-full pl-9" />
-            </div>
-            <ToggleGroup type="single" value={priority} onValueChange={(v) => v && setPriority(v as typeof priority)} className="rounded-full bg-blue-100/60 p-0.5" size="sm">
-              {(["all", "urgent", "important", "info"] as const).map((p) => (
-                <ToggleGroupItem key={p} value={p} className="rounded-full px-3 text-xs capitalize data-[state=on]:bg-white data-[state=on]:text-blue-800 data-[state=on]:shadow-sm">{p}</ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            <ToggleGroup type="single" value={life} onValueChange={(v) => v && setLife(v as Lifecycle)} className="rounded-full bg-blue-100/60 p-0.5" size="sm">
-              {(["all", "active", "upcoming", "expired"] as const).map((p) => (
-                <ToggleGroupItem key={p} value={p} className="rounded-full px-3 text-xs capitalize data-[state=on]:bg-white data-[state=on]:text-blue-800 data-[state=on]:shadow-sm">{p}</ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
+        <AdminTableCard>
+          <AdminTableFilters
+            q={q}
+            onSearch={(text) => filterBy({ q: text })}
+            placeholder="Search announcements…"
+            onReset={filtersActive ? () => filterBy({ ...NO_FILTERS, sort }) : undefined}
+          >
+            <FilterSelect
+              label="Filter by priority"
+              value={priority}
+              onChange={(v) => filterBy({ priority: v })}
+              options={[
+                { value: "all", label: "All priorities" },
+                { value: "urgent", label: "Urgent" },
+                { value: "important", label: "Important" },
+                { value: "info", label: "Info" },
+              ]}
+            />
+            <FilterSelect
+              label="Filter by status"
+              value={life}
+              onChange={(v) => filterBy({ life: v })}
+              options={[
+                { value: "all", label: "All statuses" },
+                { value: "active", label: "Active" },
+                { value: "upcoming", label: "Upcoming" },
+                { value: "expired", label: "Expired" },
+              ]}
+            />
+          </AdminTableFilters>
 
-          <ul className="divide-y divide-blue-50">
-            {rows.map((a) => {
-              const p = PRIORITY[a.priority];
-              const period = periodText(a);
-              const lc = now ? lifecycle(a, now) : null;
-              return (
-                <li key={a.id} className="flex flex-col gap-3 p-5 transition-colors hover:bg-blue-50/40 sm:flex-row sm:items-start">
-                  <span className={cn("hidden size-11 shrink-0 items-center justify-center rounded-2xl bg-linear-to-br text-white sm:flex", p.band)}>
-                    <Megaphone className="size-5" />
+          {/* Narrow screens hide some columns. Their values then show under the title, so nothing is lost. */}
+          <AdminTable>
+            <TableHeader>
+              <TableRow>
+                <SortHead sort={sort} onSort={sortBy} k="title">Announcement</SortHead>
+                <SortHead sort={sort} onSort={sortBy} k="priority" className="hidden md:table-cell">Priority</SortHead>
+                <TableHead className="hidden lg:table-cell">Location</TableHead>
+                <TableHead className="hidden xl:table-cell">Period</TableHead>
+                <SortHead sort={sort} onSort={sortBy} k="date" className="hidden md:table-cell">Posted</SortHead>
+                <SortHead sort={sort} onSort={sortBy} k="status" className="hidden md:table-cell">Status</SortHead>
+                <TableHead className="text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map((a) => {
+                const period = periodText(a);
+                const status = now ? lifecycle(a, now) : null;
+                const posted = formatDateTime(a.date);
+                return (
+                  <TableRow key={a.id} className="cursor-pointer" onClick={() => setPreviewId(a.id)}>
+                    {/* w-full + max-w-0: this column takes the space the others leave, and long text is cut with "…". */}
+                    <TableCell className="w-full max-w-0 whitespace-normal">
+                      <p className="line-clamp-2 leading-snug font-medium wrap-anywhere">{a.title}</p>
+                      <div className="mt-0.5 flex items-center gap-1.5">
+                        {a.pdfName && (
+                          <span title={a.pdfName} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-50 px-1.5 text-[11px] font-semibold text-red-700">
+                            <FileText className="size-3" /> PDF
+                          </span>
+                        )}
+                        <p className="min-w-0 truncate text-xs text-slate-500">{a.body}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2.5 text-xs text-slate-500 *:mt-1.5 xl:hidden">
+                        <span className="inline-flex flex-wrap gap-1.5 md:hidden"><PriorityChip priority={a.priority} /> <LifeChip life={status} /></span>
+                        <span className="inline-flex items-center gap-1 lg:hidden"><MapPin className="size-3 shrink-0" /> {areaText(a.areaIds, 2)}</span>
+                        {period && <span className="inline-flex items-center gap-1"><CalendarDays className="size-3 shrink-0" /> {period}</span>}
+                        <span className="md:hidden">Posted {posted}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell"><PriorityChip priority={a.priority} /></TableCell>
+                    <TableCell className="hidden text-slate-600 lg:table-cell" title={areaText(a.areaIds)}>{areaText(a.areaIds, 2)}</TableCell>
+                    <TableCell className="hidden text-slate-600 xl:table-cell">{period ?? <span className="text-slate-400">No set period</span>}</TableCell>
+                    <TableCell className="hidden text-slate-600 md:table-cell">
+                      {posted}
+                      {now && <span className="block text-xs text-slate-400">{relativeTime(a.date, now)}</span>}
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell"><LifeChip life={status} /></TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end">
+                        {/* A click on a button must not also open the preview, which is what a click on the row does. */}
+                        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          <Button variant="ghost" size="icon-sm" className="rounded-full text-slate-500 hover:text-blue-700" onClick={() => setPreviewId(a.id)} aria-label={`Preview ${a.title}`} title="Preview">
+                            <Eye />
+                          </Button>
+                          <Button variant="outline" size="xs" className="rounded-full max-sm:size-7 max-sm:p-0" onClick={() => setEditing(a)} aria-label={`Edit ${a.title}`}>
+                            <Pencil /> <span className="max-sm:hidden">Edit</span>
+                          </Button>
+                          <Button variant="ghost" size="icon-sm" className="rounded-full text-slate-400 hover:text-rose-600" onClick={() => setDeleting(a)} aria-label={`Delete ${a.title}`} title="Delete">
+                            <Trash2 />
+                          </Button>
+                        </div>
+                        <ChevronRight className="ml-1 size-4 shrink-0 text-slate-300 max-sm:hidden" />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+              {!loaded && (
+                <AdminTableMessage colSpan={7}>
+                  <span className="flex items-center gap-2 text-amber-900">
+                    <CloudOff className="size-4 shrink-0" /> Announcements can&apos;t be loaded right now. Refresh in a minute.
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold", p.chip)}>
-                        <span className={cn("size-1.5 rounded-full", p.dot)} /> {p.label}
-                      </span>
-                      {lc && <span className={cn("rounded-full px-2 py-0.5 font-medium capitalize", LIFECYCLE_CHIP[lc])}>{lc}</span>}
-                      <span className="text-slate-400">
-                        Posted {formatDateTime(a.date)}{now ? ` · ${relativeTime(a.date, now)}` : ""}
-                      </span>
-                    </div>
-                    <h3 className="mt-1.5 font-semibold">{a.title}</h3>
-                    <p className="mt-0.5 line-clamp-2 text-sm text-slate-600">{a.body}</p>
-                    <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                      {period && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-1 text-slate-600 ring-1 ring-slate-200">
-                          <CalendarDays className="size-3" /> {period}
-                        </span>
-                      )}
-                      {a.pdfName && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-red-50/60 px-2 py-1 text-red-700 ring-1 ring-red-100">
-                          <FileText className="size-3" /> {a.pdfName}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 gap-1.5">
-                    <Button variant="outline" size="sm" className="rounded-full" onClick={() => setPreviewId(a.id)}>
-                      <Eye /> Preview
-                    </Button>
-                    <Button variant="outline" size="sm" className="rounded-full" onClick={() => setEditing(a)}>
-                      <Pencil /> Edit
-                    </Button>
-                    <Button variant="ghost" size="icon-sm" className="rounded-full text-slate-400 hover:text-rose-600" onClick={() => setDeleting(a)} aria-label={`Delete ${a.title}`}>
-                      <Trash2 />
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-            {!loaded && (
-              <li role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-amber-900">
-                <CloudOff className="size-4" /> Announcements can&apos;t be loaded right now. Refresh in a minute.
-              </li>
-            )}
-            {loaded && rows.length === 0 && (
-              <li className="p-12 text-center text-sm text-slate-500">
-                {announcements.length ? "No announcements match these filters." : "No announcements yet."}
-              </li>
-            )}
-          </ul>
-        </Panel>
+                </AdminTableMessage>
+              )}
+              {loaded && rows.length === 0 && (
+                <AdminTableMessage colSpan={7}>
+                  {announcements.length ? "No announcements match these filters." : "No announcements yet."}
+                </AdminTableMessage>
+              )}
+            </TableBody>
+          </AdminTable>
+
+          {/* "Not loaded" when the list could not be read, never a made-up 0. */}
+          <AdminTableFooter
+            count={loaded ? `${rows.length} announcement${rows.length === 1 ? "" : "s"}` : "Not loaded"}
+            page={current}
+            pages={pages}
+            onPage={setPage}
+          />
+        </AdminTableCard>
       </div>
 
       {/* Compose */}

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { AREAS } from "@/lib/areas";
 import {
+  ALL_AREAS,
   ANNOUNCEMENT_PDF_MAX_BYTES,
   announcementFields,
   announcementFormData,
@@ -17,6 +19,7 @@ const GOOD = {
   title: "Weekend closure at Jalan Macallum",
   body: "Both lanes close from 10pm Friday. Use Jalan Perak instead.",
   priority: "important",
+  areaIds: ["macallum"],
   periodStart: "2027-01-05",
   periodEnd: "2027-01-07",
 };
@@ -33,6 +36,7 @@ describe("announcementSchema: what the server accepts from the admin's form", ()
       title: "Weekend closure at Jalan Macallum",
       body: GOOD.body,
       priority: "important",
+      areaIds: ["macallum"],
       periodStart: "2027-01-05",
       periodEnd: "2027-01-07",
     });
@@ -90,21 +94,64 @@ describe("announcementSchema: what the server accepts from the admin's form", ()
 
   test("fields the form does not have (author, created_by, id) are dropped", () => {
     const parsed = announcementSchema.parse({ ...GOOD, author_name: "Someone else", created_by: "x", id: "y" });
-    expect(Object.keys(parsed).sort()).toEqual(["body", "periodEnd", "periodStart", "priority", "title"]);
+    expect(Object.keys(parsed).sort()).toEqual(["areaIds", "body", "periodEnd", "periodStart", "priority", "title"]);
+  });
+});
+
+describe("the affected location", () => {
+  const PICK = { field: "areaIds", message: "Pick the affected location, or All areas." };
+  const saved = (areaIds: unknown) => announcementSchema.parse({ ...GOOD, areaIds }).areaIds;
+
+  test("one area or several areas are saved, in the order of our list, each one once", () => {
+    expect(saved(["jelutong"])).toEqual(["jelutong"]);
+    expect(saved(["gelugor", "jelutong", "gelugor"])).toEqual(["jelutong", "gelugor"]);
+  });
+
+  test("'All areas' is saved as an empty list", () => {
+    expect(saved([ALL_AREAS])).toEqual([]);
+  });
+
+  test("picking all 11 areas one by one is the same as 'All areas'", () => {
+    expect(saved(AREAS.map((a) => a.id))).toEqual([]);
+  });
+
+  test("picking nothing is refused: a forgotten location must never become 'All areas'", () => {
+    expect(problem({ ...GOOD, areaIds: [] })).toEqual(PICK);
+    expect(problem({ ...GOOD, areaIds: undefined })).toEqual(PICK);
+  });
+
+  test.each([
+    ["an area that does not exist", ["kuala-lumpur"]],
+    ["a real area next to one that does not exist", ["jelutong", "kuala-lumpur"]],
+    ["'All areas' together with one area", [ALL_AREAS, "jelutong"]],
+    ["one area together with 'All areas'", ["jelutong", ALL_AREAS]],
+    ["a file instead of an area", [new File(["x"], "x.txt")]],
+    ["a text instead of a list", "jelutong"],
+  ])("refuses %s", (_label, areaIds) => {
+    expect(problem({ ...GOOD, areaIds })).toEqual(PICK);
+  });
+
+  test("'All areas' travels from the form to the server and back to an empty list", () => {
+    const form = announcementFormData({ title: GOOD.title, body: GOOD.body, priority: "info", areaIds: [] });
+    expect(form.getAll("areaIds")).toEqual([ALL_AREAS]);
+    expect(parseAnnouncement(announcementFields(form))).toMatchObject({ ok: true, data: { areaIds: [] } });
   });
 });
 
 describe("announcementFields: reading the form the browser sent", () => {
-  test("takes the five text fields; a missing one becomes an empty text", () => {
+  test("takes every field; a missing text becomes an empty text", () => {
     const form = new FormData();
     form.set("title", GOOD.title);
     form.set("body", GOOD.body);
     form.set("priority", "urgent");
+    form.append("areaIds", "jelutong");
+    form.append("areaIds", "gelugor");
     form.set("periodStart", "2027-01-05");
     expect(announcementFields(form)).toEqual({
       title: GOOD.title,
       body: GOOD.body,
       priority: "urgent",
+      areaIds: ["jelutong", "gelugor"],
       periodStart: "2027-01-05",
       periodEnd: "",
     });
@@ -116,17 +163,19 @@ describe("announcementFormData: what the browser sends to the server", () => {
     title: GOOD.title,
     body: GOOD.body,
     priority: "important" as const,
+    areaIds: ["macallum", "jelutong"],
     // The form keeps days as the start of that day in Malaysia: 5 Jan 2027, 00:00 in Penang.
     periodStart: "2027-01-04T16:00:00.000Z",
     periodEnd: undefined,
   };
 
-  test("the values go into the five fields, each day as YYYY-MM-DD in Malaysia time", () => {
+  test("the values go into their fields, each day as YYYY-MM-DD in Malaysia time", () => {
     const form = announcementFormData(values);
     expect(announcementFields(form)).toEqual({
       title: GOOD.title,
       body: GOOD.body,
       priority: "important",
+      areaIds: ["macallum", "jelutong"],
       periodStart: "2027-01-05",
       periodEnd: "",
     });
@@ -148,7 +197,7 @@ describe("announcementFormData: what the browser sends to the server", () => {
   test("what the browser sends is exactly what the server accepts", () => {
     expect(parseAnnouncement(announcementFields(announcementFormData(values)))).toEqual({
       ok: true,
-      data: { title: GOOD.title, body: GOOD.body, priority: "important", periodStart: "2027-01-05", periodEnd: null },
+      data: { title: GOOD.title, body: GOOD.body, priority: "important", areaIds: ["macallum", "jelutong"], periodStart: "2027-01-05", periodEnd: null },
     });
   });
 });
@@ -215,8 +264,8 @@ describe("pdfDisplayName: the file name people see", () => {
 describe("a whole post: postFormData (browser) and parsePost (server)", () => {
   const MB = 1024 * 1024;
   const pdf = (name: string, size = 1000) => new File([new Uint8Array(size)], name, { type: "application/pdf" });
-  const first = { title: GOOD.title, body: GOOD.body, priority: "urgent" as const, periodStart: undefined, periodEnd: undefined, pdfFile: pdf("plan.pdf") };
-  const second = { title: "Bus stop moved to Jalan Anson", body: "The stop moves 50 m north from Monday.", priority: "info" as const, periodStart: undefined, periodEnd: undefined };
+  const first = { title: GOOD.title, body: GOOD.body, priority: "urgent" as const, areaIds: [], periodStart: undefined, periodEnd: undefined, pdfFile: pdf("plan.pdf") };
+  const second = { title: "Bus stop moved to Jalan Anson", body: "The stop moves 50 m north from Monday.", priority: "info" as const, areaIds: ["george-town"], periodStart: undefined, periodEnd: undefined };
 
   /** The message parsePost gives, or null when the post is fine. */
   function postProblem(form: FormData): string | null {
@@ -228,7 +277,8 @@ describe("a whole post: postFormData (browser) and parsePost (server)", () => {
     const result = parsePost(postFormData([first, second]));
     if (!result.ok) throw new Error(result.message);
     expect(result.items.map((i) => i.data.title)).toEqual([GOOD.title, "Bus stop moved to Jalan Anson"]);
-    expect(result.items[0].data).toEqual({ title: GOOD.title, body: GOOD.body, priority: "urgent", periodStart: null, periodEnd: null });
+    expect(result.items[0].data).toEqual({ title: GOOD.title, body: GOOD.body, priority: "urgent", areaIds: [], periodStart: null, periodEnd: null });
+    expect(result.items[1].data.areaIds).toEqual(["george-town"]);
     expect(result.items[0].pdf).toBeInstanceOf(File);
     expect(result.items[0].pdf?.name).toBe("plan.pdf");
     expect(result.items[1].pdf).toBeNull();
