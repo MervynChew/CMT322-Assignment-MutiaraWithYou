@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AREAS, isAreaId } from "@/lib/areas";
-import { malaysiaDay } from "@/lib/time";
+import { isRealDay, malaysiaDay } from "@/lib/time";
 import type { Announcement } from "@/lib/types";
 
 /**
@@ -21,14 +21,6 @@ export const MAX_POST_ANNOUNCEMENTS = 5;
 export const ALL_AREAS = "all";
 
 const PERIOD_ERROR = { path: ["period"] };
-
-/** "2027-01-05": a day that really exists, between 2000 and 2099. */
-function isRealDay(value: string): boolean {
-  if (!/^20\d{2}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  // Month 13 gives no date at all. 2027-02-30 rolls over to 2 March, so it no longer reads the same.
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
 
 /** A date box: empty (no date, saved as null) or a real day. */
 const optionalDay = z
@@ -152,7 +144,6 @@ const POST_TOO_BIG = "The PDFs in one post can be 4 MB in total. Publish the ext
  * The Post tab asks before adding a draft, and the server asks again. null when it fits.
  */
 export function postSizeProblem(drafts: { pdfFile?: { size: number } | null }[]): { message: string; field?: "pdf" } | null {
-  if (drafts.length === 0) return { message: "Add at least one announcement." };
   if (drafts.length > MAX_POST_ANNOUNCEMENTS) return { message: `A post can have at most ${MAX_POST_ANNOUNCEMENTS} announcements.` };
   const pdfBytes = drafts.reduce((total, d) => total + (d.pdfFile?.size ?? 0), 0);
   if (pdfBytes > ANNOUNCEMENT_PDF_MAX_BYTES) return { message: POST_TOO_BIG, field: "pdf" };
@@ -173,10 +164,13 @@ export type PostItem = { data: AnnouncementInput; pdf: File | null };
 /**
  * The server's check of a whole post. Every announcement must pass, or the post is refused as a
  * whole. Only the first "count" announcements are read; anything else in the form is ignored.
+ * No announcement ("count" is 0) is fine only when the post has roadblock changes.
  */
-export function parsePost(form: FormData): { ok: true; items: PostItem[] } | { ok: false; message: string } {
-  const count = Number(form.get("count"));
-  if (!Number.isInteger(count) || count < 1) return { ok: false, message: "Add at least one announcement." };
+export function parsePost(form: FormData, roadblockChanges: number): { ok: true; items: PostItem[] } | { ok: false; message: string } {
+  const field = form.get("count");
+  // Number("") and Number(null) are 0, so first check that a number was really sent.
+  const count = typeof field === "string" && /^\d+$/.test(field) ? Number(field) : null;
+  if (count === null || (count === 0 && roadblockChanges === 0)) return { ok: false, message: "Add at least one announcement." };
   if (count > MAX_POST_ANNOUNCEMENTS) return { ok: false, message: `A post can have at most ${MAX_POST_ANNOUNCEMENTS} announcements.` };
 
   const items: PostItem[] = [];

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { CalendarRange, Clock, FileWarning, Info, Map as MapIcon, MapPin, Signpost, TrafficCone } from "lucide-react";
+import { CalendarRange, Clock, FileWarning, Info, MapPin, Signpost, TrafficCone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SlideOver } from "@/components/shared/slide-over";
@@ -16,7 +16,8 @@ import { cn } from "@/lib/utils";
 import { formatDate, formatWindow, isOverdue, relativeTime } from "@/lib/time";
 import type { Roadblock } from "@/lib/types";
 import { useStore } from "@/store/useStore";
-import { effectiveModes, MODE_ICON, ModeChips, segmentModes } from "@/components/shared/travel-modes";
+import { MODE_ICON, ModeChips } from "@/components/shared/travel-modes";
+import { effectiveModes, segmentModes } from "@/lib/blocked-traffic";
 import { TRAVEL_MODES } from "@/lib/mock-data";
 
 export function RoadblockPanel({
@@ -24,14 +25,11 @@ export function RoadblockPanel({
   open,
   now,
   onClose,
-  onShowDetour,
 }: {
   roadblock: Roadblock | null;
   open: boolean;
   now: number | null;
   onClose: () => void;
-  /** Fits the map to the closure and its detour. */
-  onShowDetour: () => void;
 }) {
   const router = useRouter();
   const reports = useStore((s) => s.reports);
@@ -169,14 +167,6 @@ export function RoadblockPanel({
                       </p>
                       <p className="text-xs text-emerald-800">About {formatDistance(detourRoute.lengthM)} · the green line on the map</p>
                       {roadblock.detour && <p className="mt-1.5">{roadblock.detour}</p>}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="mt-2 h-8 rounded-full border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
-                        onClick={onShowDetour}
-                      >
-                        <MapIcon /> Show on map
-                      </Button>
                     </>
                   ) : (
                     <p>

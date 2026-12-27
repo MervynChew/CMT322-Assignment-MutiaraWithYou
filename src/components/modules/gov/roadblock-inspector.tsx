@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArchiveRestore, Check, CircleCheck, Crosshair, History, Repeat2, Signpost, Spline, TrafficCone, Trash2, TriangleAlert, X } from "lucide-react";
+import { ArchiveRestore, Check, CircleCheck, Crosshair, History, Repeat2, Signpost, Spline, Trash2, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,14 +14,16 @@ import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
 import { formatDistance, segmentReach } from "@/lib/geo";
 import { detourLabel, detourProblem } from "@/lib/detour";
 import { CLOSURE_TYPES, closureTypeOf } from "@/lib/closure-type";
-import { formatDate, formatPeriod, formatWindow } from "@/lib/time";
+import { formatDate, formatPeriod, formatWindow, malaysiaDay, malaysiaDayEnd, malaysiaMidnight } from "@/lib/time";
+import { DESCRIPTION_MAX, DETOUR_NOTE_MAX, RADIUS_MAX, RADIUS_MIN, ROAD_MAX, roadblockProblem } from "@/lib/validation/roadblock";
 import { useMinuteNow } from "@/hooks/use-now";
 import type { ArchivedRoadblock, ClosureSegment, ClosureType, Roadblock, TravelMode } from "@/lib/types";
-import { ModePicker, modesLabel, segmentModes } from "@/components/shared/travel-modes";
-import { CLOSURE_PRESETS, RADIUS_MAX, RADIUS_MIN, type ClosurePreset } from "./closure-presets";
+import { ModePicker } from "@/components/shared/travel-modes";
+import { effectiveModes } from "@/lib/blocked-traffic";
+import { currentStatus } from "@/lib/data/roadblock-feed";
+import { CLOSURE_PRESETS, type ClosurePreset } from "./closure-presets";
 import type { DrawKind } from "./editor-map";
 
-const RADIUS_PRESETS = [100, 250, 500, 1000];
 /** "Completed", the last construction phase. */
 const LAST_PHASE = CONSTRUCTION_PHASES.length - 1;
 
@@ -31,13 +33,6 @@ const LAST_PHASE = CONSTRUCTION_PHASES.length - 1;
  * as they change; the panel mirrors them from there.
  */
 const LIVE_FIELDS = ["lat", "lng", "segments", "detourRoute", "modes", "radiusM", "closure", "status", "dailyWindow", "startDate", "endDate"] as const;
-
-const toDateInput = (iso: string) => {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-const fromDateInput = (v: string) => new Date(`${v}T00:00:00`).toISOString();
 
 /** Docked side panel for creating / editing a roadblock on the canvas. */
 export function RoadblockInspector({
@@ -59,7 +54,6 @@ export function RoadblockInspector({
   onShowDetour,
   onRemoveDetour,
   onModesChange,
-  onSegmentModesChange,
   onRadiusChange,
   onPatch,
   className,
@@ -86,9 +80,8 @@ export function RoadblockInspector({
   /** Fits the map to the closure and its detour. */
   onShowDetour: () => void;
   onRemoveDetour: () => void;
-  /** Blocked traffic lives on the canvas draft, so the drawing toolbar and this panel stay in sync. */
+  /** Who is blocked lives on the canvas draft, with the drawn stretches that follow it. */
   onModesChange: (modes: TravelMode[]) => void;
-  onSegmentModesChange: (id: string, modes: TravelMode[]) => void;
   /** The blocked zone is drawn on the canvas, so it lives on the canvas draft too. */
   onRadiusChange: (radiusM: number) => void;
   /** Updates fields that show on the map (closure type, status, hours, dates) on the canvas draft. */
@@ -123,26 +116,17 @@ export function RoadblockInspector({
   const set = <K extends keyof Roadblock>(k: K, v: Roadblock[K]) => setForm((f) => ({ ...f, [k]: v }));
   const now = useMinuteNow();
 
-  /**
-   * Updates the canvas draft, keeping the construction phase in step with the
-   * status: completed works are in the "Completed" phase, and reopening them
-   * moves the phase back to the last working one.
-   */
-  function patchLive(p: Partial<Roadblock>) {
-    if (p.status && p.status !== form.status) {
-      if (p.status === "completed") set("phaseIndex", LAST_PHASE);
-      else if (form.phaseIndex === LAST_PHASE) set("phaseIndex", LAST_PHASE - 1);
-    }
-    onPatch(p);
-  }
-
   /** The phase decides whether the works are completed, so the pin's colour follows it. */
   function choosePhase(i: number) {
     set("phaseIndex", i);
     if (i === LAST_PHASE && form.status !== "completed") onPatch({ status: "completed" });
     else if (i !== LAST_PHASE && form.status === "completed") {
-      onPatch({ status: new Date(form.startDate).getTime() > Date.now() ? "scheduled" : "active" });
+      onPatch({ status: currentStatus({ ...form, status: "active" }, Date.now()).status });
     }
+  }
+  /** The start date decides whether the closure is upcoming or active, like on the public pages. */
+  function changeStart(startDate: string) {
+    onPatch({ startDate, status: currentStatus({ ...form, startDate }, Date.now()).status });
   }
   /** Reopened works whose end date has passed show as overdue on the map. */
   const pastEnd = now !== null && form.status !== "completed" && new Date(form.endDate).getTime() < now;
@@ -165,22 +149,21 @@ export function RoadblockInspector({
     if (p.id !== "scheduled" && segments.some((s) => s.kind !== next.closure)) {
       patch.segments = segments.map((s) => ({ ...s, kind: next.closure }));
     }
-    patchLive(patch);
+    // Picking a closure type reopens completed works, so they go back to the last working phase.
+    if (form.phaseIndex === LAST_PHASE) set("phaseIndex", LAST_PHASE - 1);
+    onPatch(patch);
   }
 
-  /** The form as a roadblock, or null (with the error shown) when it isn't valid yet. */
+  /**
+   * The form as a roadblock, or null (with the error shown) when it isn't valid yet.
+   * The server uses the same rules when this is posted (src/lib/validation/roadblock.ts).
+   */
   function validated(): Roadblock | null {
-    const problem =
-      form.road.trim().length < 3
-        ? "Enter the road name."
-        : form.endDate < form.startDate
-          ? "End date must be after the start date."
-          : // A detour must never send drivers onto a road this roadblock closes.
-            detourProblem(form);
-    setError(problem);
-    if (problem) return null;
     // With drawn segments, the overall closure follows them (any full block makes it full).
-    return { ...form, road: form.road.trim(), closure: derivedClosure ?? form.closure };
+    const rb = { ...form, road: form.road.trim(), closure: derivedClosure ?? form.closure };
+    const problem = roadblockProblem(rb);
+    setError(problem);
+    return problem ? null : rb;
   }
 
   function save() {
@@ -220,22 +203,14 @@ export function RoadblockInspector({
         <PastSummary archived={archived} />
       ) : takingDown ? (
         <div className="flex-1 p-5 text-sm leading-relaxed text-slate-600">
-          {takingDown === "done"
-            ? "This roadblock is queued to be marked as done. When you post, it comes off the public map and moves to Past roadblocks."
-            : "This roadblock is queued for removal. When you post, it comes off the public map and moves to Past roadblocks."}{" "}
-          Undo it from the audit receipt to edit it again.
+          {takingDown === "done" ? "Marked as done when you post." : "Removed when you post."} Undo it on the receipt to edit it again.
         </div>
       ) : (
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           <div>
-            <div className="mb-1.5 flex items-baseline justify-between gap-2">
-              <Label id="ins-type-label" className="text-xs text-slate-500">
-                Closure type
-              </Label>
-              <span className="text-xs font-semibold" style={{ color: CLOSURE_TYPES[type].color }}>
-                {CLOSURE_TYPES[type].label}
-              </span>
-            </div>
+            <Label id="ins-type-label" className="mb-1.5 text-xs text-slate-500">
+              Closure type
+            </Label>
             <div role="radiogroup" aria-labelledby="ins-type-label" className="grid grid-cols-2 gap-1.5">
               {CLOSURE_PRESETS.map((p) => {
                 const on = type === p.id;
@@ -266,21 +241,6 @@ export function RoadblockInspector({
                 );
               })}
             </div>
-            {/* What the public will see on the map */}
-            <div className="mt-2 flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-              <span
-                aria-hidden
-                className="flex size-7 shrink-0 items-center justify-center rounded-full text-white shadow-sm ring-2 ring-white"
-                style={{ background: CLOSURE_TYPES[type].color }}
-              >
-                <TrafficCone className="size-3.5" />
-              </span>
-              <span>
-                The map shows a <b className="font-semibold text-slate-800">{CLOSURE_TYPES[type].label.toLowerCase()}</b> pin:{" "}
-                {CLOSURE_TYPES[type].meaning.toLowerCase()}
-                {form.dailyWindow && type !== "full" && type !== "scheduled" ? ` (${form.dailyWindow.start} – ${form.dailyWindow.end})` : ""}.
-              </span>
-            </div>
           </div>
 
           <div className="rounded-2xl border border-slate-200 p-3">
@@ -293,58 +253,46 @@ export function RoadblockInspector({
               </span>
             </div>
             {segments.length > 0 && (
-              <>
-                <p className="mt-1 text-xs leading-snug text-slate-500">Each stretch decides who it blocks. Tap an icon to switch it.</p>
-                <ul className="mt-2 space-y-1.5">
-                  {segments.map((seg) => (
-                    <li key={seg.id} className="rounded-xl bg-slate-50 p-2 text-xs">
-                      <div className="flex items-center gap-2">
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "h-1.5 w-6 shrink-0 rounded-full",
-                            seg.kind === "full" ? "bg-red-600" : "bg-[repeating-linear-gradient(90deg,#f59e0b_0_6px,transparent_6px_9px)]",
-                          )}
-                        />
-                        <button type="button" onClick={() => onLocateSegment(seg)} className="min-w-0 flex-1 text-left hover:text-blue-700" title="Show on map">
-                          <span className="block truncate font-medium">{seg.road}</span>
-                          <span className="text-slate-500">
-                            {seg.kind === "full" ? "Full block" : "Partial block"} · {formatDistance(seg.lengthM)}
-                          </span>
-                        </button>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          className="rounded-full"
-                          aria-label={`Change ${seg.road} to ${seg.kind === "full" ? "partial" : "full"} block`}
-                          title={`Switch to ${seg.kind === "full" ? "partial" : "full"} block`}
-                          onClick={() => onToggleSegmentKind(seg.id)}
-                        >
-                          <Repeat2 />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          className="rounded-full hover:text-destructive"
-                          aria-label={`Delete the stretch on ${seg.road}`}
-                          onClick={() => onRemoveSegment(seg.id)}
-                        >
-                          <X />
-                        </Button>
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-1.5 pl-8">
-                        <span className="truncate text-slate-500">Blocks {modesLabel(segmentModes(form, seg)).toLowerCase()}</span>
-                        <ModePicker
-                          compact
-                          label={`Who the stretch on ${seg.road} blocks`}
-                          value={segmentModes(form, seg)}
-                          onChange={(modes) => onSegmentModesChange(seg.id, modes)}
-                        />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </>
+              <ul className="mt-2 space-y-1.5">
+                {segments.map((seg) => (
+                  <li key={seg.id} className="rounded-xl bg-slate-50 p-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "h-1.5 w-6 shrink-0 rounded-full",
+                          seg.kind === "full" ? "bg-red-600" : "bg-[repeating-linear-gradient(90deg,#f59e0b_0_6px,transparent_6px_9px)]",
+                        )}
+                      />
+                      <button type="button" onClick={() => onLocateSegment(seg)} className="min-w-0 flex-1 text-left hover:text-blue-700" title="Show on map">
+                        <span className="block truncate font-medium">{seg.road}</span>
+                        <span className="text-slate-500">
+                          {seg.kind === "full" ? "Full block" : "Partial block"} · {formatDistance(seg.lengthM)}
+                        </span>
+                      </button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="rounded-full"
+                        aria-label={`Change ${seg.road} to ${seg.kind === "full" ? "partial" : "full"} block`}
+                        title={`Switch to ${seg.kind === "full" ? "partial" : "full"} block`}
+                        onClick={() => onToggleSegmentKind(seg.id)}
+                      >
+                        <Repeat2 />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="rounded-full hover:text-destructive"
+                        aria-label={`Delete the stretch on ${seg.road}`}
+                        onClick={() => onRemoveSegment(seg.id)}
+                      >
+                        <X />
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
             <div className="mt-2 grid grid-cols-2 gap-1.5">
               {(["full", "partial"] as const).map((kind) => (
@@ -365,9 +313,6 @@ export function RoadblockInspector({
                 </button>
               ))}
             </div>
-            <p className="mt-1.5 text-xs leading-snug text-slate-500">
-              Draw inside the blocked zone (the blue circle, {formatDistance(form.radiusM)} around the pin). To reach further, make the radius bigger below.
-            </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 p-3">
@@ -407,16 +352,13 @@ export function RoadblockInspector({
               <Signpost className={cn("size-3.5", drawingKind === "detour" ? "text-white" : "text-emerald-600")} />
               {drawingKind === "detour" ? "Drawing…" : detourRoute ? "Redraw detour" : "Draw detour"}
             </button>
-            <p className="mt-1.5 text-xs leading-snug text-slate-500">
-              Click along the roads drivers should take instead, with a point at every bend and turn: from where they leave the
-              closed road to where they join it again.
-            </p>
             <div className="mt-3 grid gap-1.5">
               <Label htmlFor="ins-detour" className="text-xs text-slate-500">
                 Detour note (optional)
               </Label>
               <Input
                 id="ins-detour"
+                maxLength={DETOUR_NOTE_MAX}
                 value={form.detour}
                 onChange={(e) => set("detour", e.target.value)}
                 placeholder="e.g. Expect delays at peak hours"
@@ -426,16 +368,9 @@ export function RoadblockInspector({
           </div>
 
           <div className="rounded-2xl border border-slate-200 p-3">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <Label className="text-xs text-slate-500">{segments.length ? "Default for new stretches" : "Who is blocked?"}</Label>
-              <span className="truncate text-xs text-slate-400">{modesLabel(form.modes)}</span>
-            </div>
-            <p className="mb-2 text-xs leading-snug text-slate-500">
-              {segments.length
-                ? "Drawn stretches set who is blocked. This is used for new stretches, and again if every stretch is removed."
-                : "Nothing is drawn yet, so this applies to the whole blocked zone around the pin."}
-            </p>
-            <ModePicker value={form.modes} onChange={onModesChange} label="Who the roadblock blocks" />
+            <Label className="mb-2 text-xs text-slate-500">Who is blocked?</Label>
+            {/* The only place to choose this: every drawn stretch follows it (see src/lib/blocked-traffic.ts). */}
+            <ModePicker value={effectiveModes(form)} onChange={onModesChange} label="Who the roadblock blocks" />
           </div>
 
           <div className={cn("rounded-2xl border border-slate-200 p-3", segments.length > 0 && "bg-slate-50/60")}>
@@ -457,99 +392,57 @@ export function RoadblockInspector({
               aria-describedby="ins-radius-hint"
               className="mt-2 w-full accent-blue-700"
             />
-            <div className="mt-1 flex gap-1.5">
-              {RADIUS_PRESETS.map((r) => {
-                const tooSmall = r < minRadius;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    disabled={tooSmall}
-                    onClick={() => onRadiusChange(r)}
-                    aria-pressed={form.radiusM === r}
-                    title={tooSmall ? `The drawn stretches reach ${formatDistance(reach)} from the pin` : undefined}
-                    className={cn(
-                      "flex-1 rounded-lg py-1 text-xs font-medium ring-1 transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                      form.radiusM === r ? "bg-blue-700 text-white ring-blue-700" : "bg-white text-slate-600 ring-slate-200 hover:ring-slate-300",
-                    )}
-                  >
-                    {formatDistance(r)}
-                  </button>
-                );
-              })}
-            </div>
-            <p id="ins-radius-hint" className="mt-1.5 text-xs leading-snug text-slate-500">
-              {segments.length
-                ? `Drawn stretches must stay inside this circle, so it can't be smaller than ${formatDistance(minRadius)}. While stretches are drawn, they decide what is blocked.`
-                : "Routes passing within this distance of the pin count as blocked. Any stretch you draw must stay inside it."}
-            </p>
+            {segments.length > 0 && form.radiusM === minRadius && (
+              <p id="ins-radius-hint" className="mt-1 text-xs leading-snug text-slate-500">This is the smallest size that still covers the drawn stretches.</p>
+            )}
           </div>
 
           <div className="grid gap-1.5">
             <Label htmlFor="ins-road" className="text-xs text-slate-500">Road name</Label>
-            <Input id="ins-road" autoFocus={isNew} value={form.road} onChange={(e) => set("road", e.target.value)} placeholder="e.g. Jalan Tun Razak" className="h-9 rounded-xl" />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div className="grid gap-1.5">
-              <Label className="text-xs text-slate-500">Area</Label>
-              <Select value={form.areaId} onValueChange={(v) => set("areaId", v)}>
-                <SelectTrigger className={sel}><SelectValue /></SelectTrigger>
-                <SelectContent position="popper" className="z-[1300]">
-                  {AREAS.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs text-slate-500">Status</Label>
-              <Select value={form.status} onValueChange={(v) => patchLive({ status: v as Roadblock["status"] })}>
-                <SelectTrigger className={sel}><SelectValue /></SelectTrigger>
-                <SelectContent position="popper" className="z-[1300]">
-                  <SelectItem value="scheduled">Scheduled</SelectItem>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <Input id="ins-road" autoFocus={isNew} maxLength={ROAD_MAX} value={form.road} onChange={(e) => set("road", e.target.value)} placeholder="e.g. Jalan Tun Razak" className="h-9 rounded-xl" />
           </div>
 
           <div className="grid gap-1.5">
-            <Label className="text-xs text-slate-500">Closure extent</Label>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              value={derivedClosure ?? form.closure}
-              disabled={derivedClosure !== null}
-              onValueChange={(v) => v && onPatch({ closure: v as Roadblock["closure"] })}
-              className="w-full"
-            >
-              <ToggleGroupItem value="partial" className="flex-1 data-[state=on]:bg-amber-100 data-[state=on]:text-amber-900">Partial</ToggleGroupItem>
-              <ToggleGroupItem value="full" className="flex-1 data-[state=on]:bg-red-100 data-[state=on]:text-red-800">Full</ToggleGroupItem>
-            </ToggleGroup>
-            {derivedClosure ? (
-              <p className="text-xs text-slate-400">Set by the drawn stretches: any full block makes it a full closure.</p>
-            ) : (
-              form.dailyWindow && <p className="text-xs text-slate-400">Full closes the road all day, so it removes the daily hours.</p>
-            )}
+            <Label className="text-xs text-slate-500">Area</Label>
+            <Select value={form.areaId} onValueChange={(v) => set("areaId", v)}>
+              <SelectTrigger className={sel}><SelectValue /></SelectTrigger>
+              <SelectContent position="popper" className="z-[1300]">
+                {AREAS.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
+
+          {/* Only an upcoming closure without drawn stretches needs this: every other type already says it. */}
+          {type === "scheduled" && !derivedClosure && (
+            <div className="grid gap-1.5">
+              <Label className="text-xs text-slate-500">Closure extent</Label>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={form.closure}
+                onValueChange={(v) => v && onPatch({ closure: v as Roadblock["closure"] })}
+                className="w-full"
+              >
+                <ToggleGroupItem value="partial" className="flex-1 data-[state=on]:bg-amber-100 data-[state=on]:text-amber-900">Partial</ToggleGroupItem>
+                <ToggleGroupItem value="full" className="flex-1 data-[state=on]:bg-red-100 data-[state=on]:text-red-800">Full</ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <div className="grid gap-1.5">
               <Label htmlFor="ins-start" className="text-xs text-slate-500">Start date</Label>
-              <Input id="ins-start" type="date" value={toDateInput(form.startDate)} onChange={(e) => e.target.value && onPatch({ startDate: fromDateInput(e.target.value) })} className="h-9 rounded-xl" />
+              <Input id="ins-start" type="date" value={malaysiaDay(form.startDate)} onChange={(e) => e.target.value && changeStart(malaysiaMidnight(e.target.value))} className="h-9 rounded-xl" />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="ins-end" className="text-xs text-slate-500">End date</Label>
-              <Input id="ins-end" type="date" value={toDateInput(form.endDate)} onChange={(e) => e.target.value && onPatch({ endDate: fromDateInput(e.target.value) })} className={cn("h-9 rounded-xl", pastEnd && "border-rose-300 ring-2 ring-rose-100")} />
+              <Input id="ins-end" type="date" value={malaysiaDay(form.endDate)} onChange={(e) => e.target.value && onPatch({ endDate: malaysiaDayEnd(e.target.value) })} className={cn("h-9 rounded-xl", pastEnd && "border-rose-300 ring-2 ring-rose-100")} />
             </div>
           </div>
           {pastEnd && (
             <p className="-mt-2 flex items-start gap-2 text-xs leading-snug text-rose-700">
               <span aria-hidden className="mt-1 size-2 shrink-0 rounded-full bg-rose-600" />
-              <span>
-                The end date has passed, so the map shows this as <b className="font-semibold">overdue</b> (rose pin). Set a new end date to show it as{" "}
-                {CLOSURE_TYPES[type].label.toLowerCase()}.
-              </span>
+              <span>The end date has passed, so the map shows this as overdue. Set a new end date if the road is still closed.</span>
             </p>
           )}
 
@@ -558,35 +451,17 @@ export function RoadblockInspector({
               Time-specific (daily hours)
               <Switch checked={!!form.dailyWindow} onCheckedChange={(v) => onPatch({ dailyWindow: v ? { start: "08:00", end: "17:00" } : undefined })} />
             </label>
-            {form.dailyWindow ? (
-              <>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <div className="grid gap-1">
-                    <Label htmlFor="ins-open" className="text-xs text-slate-500">Closes at</Label>
-                    <Input id="ins-open" type="time" value={form.dailyWindow.start} onChange={(e) => e.target.value && onPatch({ dailyWindow: { ...form.dailyWindow!, start: e.target.value } })} className="h-9 rounded-xl bg-white" />
-                  </div>
-                  <div className="grid gap-1">
-                    <Label htmlFor="ins-close" className="text-xs text-slate-500">Reopens at</Label>
-                    <Input id="ins-close" type="time" value={form.dailyWindow.end} onChange={(e) => e.target.value && onPatch({ dailyWindow: { ...form.dailyWindow!, end: e.target.value } })} className="h-9 rounded-xl bg-white" />
-                  </div>
+            {form.dailyWindow && (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className="grid gap-1">
+                  <Label htmlFor="ins-open" className="text-xs text-slate-500">Closes at</Label>
+                  <Input id="ins-open" type="time" value={form.dailyWindow.start} onChange={(e) => e.target.value && onPatch({ dailyWindow: { ...form.dailyWindow!, start: e.target.value } })} className="h-9 rounded-xl bg-white" />
                 </div>
-                {(type === "day" || type === "night") && (
-                  <p className="mt-2 flex items-start gap-2 text-xs leading-snug text-slate-600">
-                    <span aria-hidden className="mt-1 size-2 shrink-0 rounded-full" style={{ background: CLOSURE_TYPES[type].color }} />
-                    <span>
-                      Lanes close only during these hours, so this is{" "}
-                      <b className="font-semibold" style={{ color: CLOSURE_TYPES[type].color }}>{CLOSURE_TYPES[type].label.toLowerCase()}</b>.
-                      {" "}Closing in the evening (6 PM or later) or overnight counts as night works.
-                    </span>
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="mt-1 text-xs leading-snug text-slate-500">
-                {type === "full"
-                  ? "Closed all day. Turn this on to close lanes only during set hours; it then becomes daytime or night works."
-                  : "Turn this on to close lanes only during set hours (daytime or night works)."}
-              </p>
+                <div className="grid gap-1">
+                  <Label htmlFor="ins-close" className="text-xs text-slate-500">Reopens at</Label>
+                  <Input id="ins-close" type="time" value={form.dailyWindow.end} onChange={(e) => e.target.value && onPatch({ dailyWindow: { ...form.dailyWindow!, end: e.target.value } })} className="h-9 rounded-xl bg-white" />
+                </div>
+              </div>
             )}
           </div>
 
@@ -602,52 +477,47 @@ export function RoadblockInspector({
 
           <div className="grid gap-1.5">
             <Label htmlFor="ins-desc" className="text-xs text-slate-500">Description</Label>
-            <Textarea id="ins-desc" rows={2} value={form.description} onChange={(e) => set("description", e.target.value)} className="rounded-xl" />
+            <Textarea id="ins-desc" rows={2} maxLength={DESCRIPTION_MAX} value={form.description} onChange={(e) => set("description", e.target.value)} className="rounded-xl" />
           </div>
-          <p className="font-mono text-xs text-slate-400">
-            {form.lat.toFixed(5)}, {form.lng.toFixed(5)} · drag the pin to reposition (saved with this roadblock)
-          </p>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
       )}
 
-      <footer className="space-y-2.5 border-t border-slate-100 p-3">
-        {canMarkDone && (
-          <div className="rounded-2xl bg-teal-50 p-2.5 ring-1 ring-teal-100">
-            <p className="flex items-start gap-2 px-0.5 text-xs leading-snug text-teal-950">
-              <CircleCheck aria-hidden className="mt-px size-3.5 shrink-0 text-teal-600" />
-              <span>
-                <b className="font-semibold">Construction completed.</b> Mark it as done to take it off the public map and home page when
-                you post.
-              </span>
-            </p>
-            <Button size="sm" className="mt-2 h-9 w-full rounded-full bg-teal-600 hover:bg-teal-700" onClick={markDone}>
-              <CircleCheck /> Mark as done
-            </Button>
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          {!isNew && !takingDown && !archived && (
-            <Button variant="destructive" size="sm" className="rounded-full" onClick={() => onRemove(form)}>
-              <Trash2 /> Remove
-            </Button>
-          )}
-          <div className="ml-auto flex gap-2">
-            <Button variant="ghost" size="sm" className="rounded-full" onClick={onCancel}>Cancel</Button>
-            {archived ? (
-              <Button size="sm" className="rounded-full bg-blue-700 hover:bg-blue-800" onClick={() => onRestore(archived.roadblock)}>
-                <ArchiveRestore /> Restore
+      {!takingDown && (
+        <footer className="space-y-2.5 border-t border-slate-100 p-3">
+          {canMarkDone && (
+            <div className="rounded-2xl bg-teal-50 p-2.5 ring-1 ring-teal-100">
+              <p className="flex items-start gap-2 px-0.5 text-xs leading-snug text-teal-950">
+                <CircleCheck aria-hidden className="mt-px size-3.5 shrink-0 text-teal-600" />
+                <span>
+                  <b className="font-semibold">Construction completed.</b> Mark it as done to take it off the public map.
+                </span>
+              </p>
+              <Button size="sm" className="mt-2 h-9 w-full rounded-full bg-teal-600 hover:bg-teal-700" onClick={markDone}>
+                <CircleCheck /> Mark as done
               </Button>
-            ) : (
-              !takingDown && (
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            {!isNew && !archived && (
+              <Button variant="destructive" size="sm" className="rounded-full" onClick={() => onRemove(form)}>
+                <Trash2 /> Remove
+              </Button>
+            )}
+            <div className="ml-auto flex gap-2">
+              {archived ? (
+                <Button size="sm" className="rounded-full bg-blue-700 hover:bg-blue-800" onClick={() => onRestore(archived.roadblock)}>
+                  <ArchiveRestore /> Restore
+                </Button>
+              ) : (
                 <Button size="sm" className="rounded-full bg-blue-700 hover:bg-blue-800" onClick={save}>
                   {isNew ? "Add to receipt" : "Queue changes"}
                 </Button>
-              )
-            )}
+              )}
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 }
@@ -672,7 +542,7 @@ export function PastSummary({ archived }: { archived: ArchivedRoadblock }) {
           {archived.reason === "done" ? "Marked as done" : "Removed"} on {formatDate(archived.at)}
         </p>
         <p className="mt-1 text-xs leading-snug text-slate-600">
-          By {archived.by}. It no longer shows on the public map or home page. Restore it to put it back; it goes live when you post.
+          By {archived.by}
         </p>
       </div>
       <dl className="divide-y divide-slate-100 rounded-2xl border border-slate-200 text-sm">

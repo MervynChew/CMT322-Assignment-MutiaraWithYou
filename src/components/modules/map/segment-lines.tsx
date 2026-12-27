@@ -5,7 +5,8 @@ import { Fragment, memo, useMemo } from "react";
 import { Polyline, Tooltip } from "react-leaflet";
 import { formatDistance } from "@/lib/geo";
 import type { ClosureSegment, Roadblock } from "@/lib/types";
-import { modesLabel, segmentModes } from "@/components/shared/travel-modes";
+import { modesLabel } from "@/components/shared/travel-modes";
+import { segmentModes } from "@/lib/blocked-traffic";
 
 export function segmentColor(rb: Roadblock, seg: ClosureSegment): string {
   if (rb.status === "completed") return "#10b981";

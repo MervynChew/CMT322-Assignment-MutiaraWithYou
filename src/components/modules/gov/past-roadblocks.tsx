@@ -4,14 +4,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ArchiveRestore, Crosshair, History, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/mock-data";
 import { CLOSURE_TYPES, closureTypeOf } from "@/lib/closure-type";
 import { formatDate, formatPeriod } from "@/lib/time";
-import type { ArchivedRoadblock } from "@/lib/types";
+import type { ArchivedRoadblock, RoadblocksStatus } from "@/lib/types";
 import { useStore } from "@/store/useStore";
 
 type Filter = "all" | ArchivedRoadblock["reason"];
@@ -19,6 +19,13 @@ type Filter = "all" | ArchivedRoadblock["reason"];
 export const PAST_REASON: Record<ArchivedRoadblock["reason"], { label: string; verb: string; chip: string }> = {
   done: { label: "Done", verb: "Marked as done", chip: "bg-teal-50 text-teal-700 ring-teal-200" },
   removed: { label: "Removed", verb: "Removed", chip: "bg-rose-50 text-rose-700 ring-rose-200" },
+};
+
+/** Shown when there are none in the list: an empty list and a failure must not look the same. */
+const EMPTY_TEXT: Record<RoadblocksStatus, string> = {
+  loading: "Loading past roadblocks…",
+  failed: "We couldn't load the past roadblocks. Refresh the page to try again.",
+  ok: "Nothing here yet. Roadblocks you mark as done or remove show up here after you post.",
 };
 
 /**
@@ -38,6 +45,7 @@ export function PastRoadblocks({
   onShow: (past: ArchivedRoadblock) => void;
 }) {
   const archive = useStore((s) => s.archive);
+  const status = useStore((s) => s.archiveStatus);
   const pending = useStore((s) => s.pendingChanges);
   const queueChange = useStore((s) => s.queueChange);
   const discardChange = useStore((s) => s.discardChange);
@@ -53,9 +61,10 @@ export function PastRoadblocks({
             <History className="size-4" />
           </span>
           Past roadblocks
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">{archive.length}</span>
+          {status === "ok" && (
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">{archive.length}</span>
+          )}
         </CardTitle>
-        <CardDescription>Off the public map and home page. Restore one if it came off by mistake.</CardDescription>
         <CardAction>
           <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
             Show on map
@@ -65,8 +74,8 @@ export function PastRoadblocks({
       </CardHeader>
       <CardContent className="space-y-3 pt-4 pb-5">
         {archive.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-500">
-            Nothing here yet. Roadblocks you mark as done or remove show up here after you post.
+          <p role={status === "failed" ? "alert" : undefined} className="rounded-2xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-500">
+            {EMPTY_TEXT[status]}
           </p>
         ) : (
           <>

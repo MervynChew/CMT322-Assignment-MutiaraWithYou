@@ -24,11 +24,24 @@ export const formatPeriod = (start: string, end: string) =>
   `${formatShortDate(start)} – ${formatDate(end)}`;
 
 /**
- * The start of a day in Malaysia, written as an ISO time. The database keeps announcement periods
- * as plain days, so "2027-01-05" means 5 January in Penang, which starts at 16:00 on 4 January in UTC.
+ * The start of a day in Malaysia, written as an ISO time. The database keeps announcement and
+ * roadblock dates as plain days, so "2027-01-05" means 5 January in Penang, which starts at 16:00 on 4 January in UTC.
  */
 export function malaysiaMidnight(day: string): string {
   return new Date(`${day}T00:00:00+08:00`).toISOString();
+}
+
+/** The last moment of a day in Malaysia, as an ISO time. A closure that ends on that day still counts all day. */
+export function malaysiaDayEnd(day: string): string {
+  return new Date(`${day}T23:59:59.999+08:00`).toISOString();
+}
+
+/** "2027-01-05": a day that really exists, between 2000 and 2099. */
+export function isRealDay(value: string): boolean {
+  if (!/^20\d{2}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  // Month 13 gives no date at all. 2027-02-30 rolls over to 2 March, so it no longer reads the same.
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 const fmtDayParts = new Intl.DateTimeFormat("en-MY", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: APP_TIME_ZONE });

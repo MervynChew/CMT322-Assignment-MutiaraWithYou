@@ -14,6 +14,7 @@ import { detourFocusPoints, detourLabel, showsDetour } from "@/lib/detour";
 import type { LatLng, Place, Roadblock } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useStableCallback } from "@/hooks/use-stable-callback";
+import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
 import { ModeFilter, useModeFilteredRoadblocks } from "@/components/shared/travel-modes";
 import { useStore } from "@/store/useStore";
 import type { MapFocus } from "./base-layers";
@@ -36,8 +37,8 @@ export function MapSkeleton() {
 }
 
 /**
- * Which panel is open. "detour" is for phones: the roadblock card steps aside so the whole
- * detour can be seen, and a small bar at the bottom brings the card back.
+ * Which panel is open. "detour" is for phones, where the roadblock card covers the map: closing the
+ * card shows the whole detour, and a small bar at the bottom brings the card back.
  */
 type Panel = "route" | "roadblock" | "detour" | null;
 
@@ -53,7 +54,7 @@ const DEFAULT_RADIUS: Record<Shown["kind"], number> = { area: 1000, station: 500
 
 type LinkTarget = { focus: MapFocus | null; shown: Shown | null; roadblockId: string | null };
 
-/** What a link like /map?area=sungai-dua, ?station=S11 or ?roadblock=rb-02 should show. */
+/** What a link like /map?area=sungai-dua, ?station=S11 or ?roadblock=<id> should show. */
 function linkTarget(params: { get(name: string): string | null }, roadblocks: Roadblock[], n: number): LinkTarget {
   const key = `link-${n}`;
   const rb = roadblocks.find((r) => r.id === params.get("roadblock"));
@@ -245,6 +246,8 @@ function StopDot({ letter, tone }: { letter: string; tone: string }) {
 export function MapExplorer() {
   const params = useSearchParams();
   const allRoadblocks = useStore((s) => s.roadblocks);
+  /** False until the list has arrived: then the page must not call any road or route clear. */
+  const loaded = useStore((s) => s.roadblocksStatus === "ok");
   // Only roadblocks that affect the kinds of traffic the viewer picked (car / motorcycle / walking).
   const roadblocks = useModeFilteredRoadblocks(allRoadblocks);
   const now = useMinuteNow();
@@ -263,8 +266,9 @@ export function MapExplorer() {
   const [focus, setFocus] = useState<MapFocus | null>(initial.focus);
 
   // The map page stays mounted between visits, so a new link (e.g. another
-  // followed area tapped on Home) must move the map here too.
-  const linkKey = params.toString();
+  // followed area tapped on Home) must move the map here too. A link to one roadblock can be
+  // followed only once the list has arrived, so it counts as a new link at that moment.
+  const linkKey = params.get("roadblock") && !loaded ? "waiting for the roadblocks" : params.toString();
   const [link, setLink] = useState({ key: linkKey, n: 0 });
   if (link.key !== linkKey) {
     const n = link.n + 1;
@@ -392,18 +396,14 @@ export function MapExplorer() {
     }
   });
 
-  /** "Show on map" on the card: the closure and its whole detour. On a phone the card steps aside. */
-  function showDetour() {
+  function closeRoadblock() {
     const rb = selectedRoadblock;
-    if (!rb || !showsDetour(rb)) return;
-    const key = `detour-${rb.id}-${nextFocusId()}`;
-    if (window.innerWidth >= SIDE_PANEL_PX) {
-      setFocus({ kind: "bounds", points: detourFocusPoints(rb), key, padTopLeft: cardPadding(), maxZoom: 17 });
-      return;
-    }
+    if (routeStops.length >= 2 && routes.length) return setPanel("route");
+    // On a wide screen the detour was next to the card already, so there is nothing more to show.
+    if (!rb || !showsDetour(rb) || window.innerWidth >= SIDE_PANEL_PX) return setPanel(null);
     setPanel("detour");
     // Keep clear of the search card at the top, and the detour bar and tab bar at the bottom.
-    setFocus({ kind: "bounds", points: detourFocusPoints(rb), key, padTopLeft: cardPadding(), padBottomRight: [24, 190], maxZoom: 17 });
+    setFocus({ kind: "bounds", points: detourFocusPoints(rb), key: `detour-${rb.id}-${nextFocusId()}`, padTopLeft: cardPadding(), padBottomRight: [24, 190], maxZoom: 17 });
   }
 
   const selectRoute = useStableCallback((id: string) => {
@@ -509,7 +509,7 @@ export function MapExplorer() {
                   </div>
                 </div>
 
-                <div className="mt-3 border-t border-sky-100 pt-2.5">
+                <div className={cn("mt-3 border-t border-sky-100 pt-2.5", !loaded && "hidden")}>
                   {nearby.length === 0 ? (
                     <p className="flex items-center gap-2 text-sm text-emerald-700">
                       <CircleCheck className="size-4 shrink-0" /> No roadblocks within {formatDistance(radiusM)}
@@ -602,7 +602,7 @@ export function MapExplorer() {
 
             <Button
               className="mt-3 h-11 w-full rounded-full bg-blue-700 text-[15px] shadow-md shadow-blue-800/25 hover:bg-blue-800"
-              disabled={!from || !to}
+              disabled={!from || !to || !loaded}
               onClick={checkRoute}
             >
               <Route /> {routeStops.length ? "Check again" : "Check my route"}
@@ -613,6 +613,7 @@ export function MapExplorer() {
           </>
         )}
 
+        <RoadblocksNotice className="mt-3" />
         <div className="mt-3 rounded-[22px] bg-slate-50 p-2.5 ring-1 ring-slate-100">
           <div className="mb-2 px-1">
             <p className="text-sm font-semibold text-slate-800">How are you travelling?</p>
@@ -655,11 +656,10 @@ export function MapExplorer() {
         open={panel === "roadblock"}
         roadblock={selectedRoadblock}
         now={now}
-        onClose={() => setPanel(routeStops.length >= 2 && routes.length ? "route" : null)}
-        onShowDetour={showDetour}
+        onClose={closeRoadblock}
       />
 
-      {/* Phones, after "Show on map": the detour's roads, and a way back to the card */}
+      {/* Phones, after closing the card: the detour's roads, and a way back to the card */}
       {panel === "detour" && selectedRoadblock && openDetour && (
         <div className="fixed inset-x-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-[900] flex items-center gap-2 rounded-2xl bg-white/95 p-2 shadow-2xl ring-1 ring-black/5 md:right-3 md:bottom-6 md:left-auto md:w-[420px]">
           <button type="button" onClick={() => setPanel("roadblock")} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left">

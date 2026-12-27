@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PastRoadblocksSync, RoadblocksSync } from "@/components/layout/roadblocks-sync";
 import { AdminOnly } from "@/components/modules/gov/admin-only";
 import { AdminPageHeader } from "@/components/modules/gov/admin-shell";
 import { MapEditor } from "@/components/modules/gov/map-editor";
@@ -11,10 +12,12 @@ export const metadata: Metadata = { title: "Post" };
 export default function AdminPostPage() {
   return (
     <AdminOnly>
+      <RoadblocksSync />
+      <PastRoadblocksSync />
       <AdminPageHeader
         eyebrow="Post"
         title="Roadblock canvas"
-        description="Pick a closure tool and click the map to add it, or click a pin to edit. Everything you queue (including announcements) goes live together when you press Post / Confirm."
+        description="Pick a closure tool and click the map to add a roadblock, or click a pin to edit it."
       />
       <MapEditor />
     </AdminOnly>

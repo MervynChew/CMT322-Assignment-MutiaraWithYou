@@ -13,10 +13,8 @@ export type ClosurePreset = {
   apply: (rb: Roadblock, now: Date) => Roadblock;
 };
 
-/** Starting size of a new roadblock's blocked zone, and the range an admin can set. */
+/** Starting size of a new roadblock's blocked zone. The range an admin can set is in src/lib/validation/roadblock.ts. */
 export const DEFAULT_RADIUS_M = 150;
-export const RADIUS_MIN = 50;
-export const RADIUS_MAX = 1000;
 
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 

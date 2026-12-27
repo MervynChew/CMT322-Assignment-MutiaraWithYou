@@ -1,4 +1,4 @@
-import type { DailyWindow, Roadblock } from "./types";
+import type { ClosureType, DailyWindow, Roadblock, RoadblocksStatus } from "./types";
 
 /**
  * The five kinds of closure an admin can pick. Each has its own colour (and a
@@ -28,7 +28,7 @@ export function isNightWindow(w: DailyWindow) {
 }
 
 /** Full or partial, letting drawn stretches decide when there are any (any full stretch makes it full). */
-export function effectiveClosure(rb: Pick<Roadblock, "closure" | "segments">) {
+export function effectiveClosure(rb: { closure: ClosureType; segments?: { kind: ClosureType }[] }): ClosureType {
   if (!rb.segments?.length) return rb.closure;
   return rb.segments.some((s) => s.kind === "full") ? "full" : "partial";
 }
@@ -56,6 +56,13 @@ export function syncClosure<T extends ClosureFields>(prev: ClosureFields, next: 
     } as T;
   }
   return { ...next, dailyWindow: undefined } as T;
+}
+
+/** "2 active closures", shown under an area's name. While we don't know, it never says "none". */
+export function activeClosuresText(status: RoadblocksStatus, count: number): string {
+  if (status === "loading") return "Checking closures…";
+  if (status === "failed") return "Closures can't be shown right now";
+  return count === 0 ? "No active closures" : `${count} active closure${count === 1 ? "" : "s"}`;
 }
 
 /** Which of the five closure types a roadblock is. */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AREAS, areaText, toggleArea } from "@/lib/areas";
-import { buildSeed, PLACES } from "@/lib/mock-data";
+import { PLACES } from "@/lib/mock-data";
 import type { Viewer } from "@/lib/types";
 import { ADMINS_DO_NOT_FOLLOW, areaFollowProblem, areaFollowSchema, followedAreasFromRow } from "@/lib/validation/area";
 import { NOTIFICATION_DEFAULTS } from "@/lib/validation/notifications";
@@ -25,12 +25,6 @@ describe("the area list", () => {
     expect(AREAS).toHaveLength(11);
     expect(new Set(ids).size).toBe(11);
     expect(new Set(AREAS.map((a) => a.name)).size).toBe(11);
-  });
-
-  test("every sample roadblock belongs to an area in the list", () => {
-    const seed = buildSeed(0);
-    const used = [...seed.roadblocks, ...seed.archive.map((a) => a.roadblock)].map((r) => r.areaId);
-    expect(used.filter((id) => !ids.includes(id))).toEqual([]);
   });
 
   test("people can still find Komtar and Penang Sentral in the map search after the areas were renamed", () => {

@@ -7,7 +7,6 @@ import {
   Check,
   Eye,
   EyeOff,
-  History,
   Layers,
   LoaderCircle,
   Maximize2,
@@ -40,21 +39,20 @@ import {
   detourRoadNames,
   usesClosedRoad,
 } from "@/lib/detour";
-import type { ArchivedRoadblock, ClosureSegment, DetourRoute, LatLng, PendingChange, Roadblock, TravelMode } from "@/lib/types";
+import { RADIUS_MAX, ZONE_TOLERANCE_M } from "@/lib/validation/roadblock";
+import { blockTraffic, effectiveModes } from "@/lib/blocked-traffic";
+import type { ArchivedRoadblock, ClosureSegment, DetourRoute, LatLng, PendingChange, Roadblock } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { applyPending, newRoadblockId, newSegmentId, takesDown, useStore } from "@/store/useStore";
 import type { MapFocus } from "@/components/modules/map/base-layers";
 import type { DrawKind, DrawPreview, EditorLayers, RejectFlash } from "./editor-map";
 import { AuditReceipt } from "./audit-receipt";
 import { AnnouncementQueue } from "./announcement-queue";
 import { PastRoadblocks } from "./past-roadblocks";
-import { blankRoadblock, CLOSURE_PRESETS, RADIUS_MAX, type ClosurePreset } from "./closure-presets";
-
-/** Snapping to a road may land a few metres past the circle; allow that much. */
-const ZONE_TOLERANCE_M = 12;
-
+import { blankRoadblock, CLOSURE_PRESETS, type ClosurePreset } from "./closure-presets";
 import { RoadblockInspector } from "./roadblock-inspector";
-import { ModePicker, modesLabel } from "@/components/shared/travel-modes";
+import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
 
 const EditorMap = dynamic(() => import("./editor-map"), {
   ssr: false,
@@ -66,9 +64,9 @@ type Tool = "select" | ClosurePreset["id"];
 /**
  * Drawing state: the clicked points, and one road piece (the road as it really runs) between each
  * point and the next, so `legs[i]` joins `points[i]` to `points[i + 1]`. Also the road under the
- * first point (for "via A → B" and the stretch's name), and who the new stretch blocks.
+ * first point (for "via A → B" and the stretch's name).
  */
-type Drawing = DrawPreview & { modes: TravelMode[]; firstRoad: string; legs: RoadPiece[] };
+type Drawing = DrawPreview & { firstRoad: string; legs: RoadPiece[] };
 
 /** The whole line so far: the road pieces joined end to end. Each piece starts where the last one ended. */
 function drawnPath(points: LatLng[], legs: RoadPiece[]): LatLng[] {
@@ -86,11 +84,11 @@ function drawnLength(d: Drawing): number {
   return d.legs.reduce((sum, leg) => sum + leg.lengthM, 0);
 }
 
-const DRAW_KINDS: { kind: DrawKind; label: string; hint: string; swatch: string; icon: typeof Spline }[] = [
-  { kind: "full", label: "Full block", hint: "Trace a fully closed stretch", swatch: "bg-red-600", icon: Spline },
-  { kind: "partial", label: "Partial block", hint: "Trace a lane closure", swatch: "bg-amber-500", icon: Spline },
-  { kind: "detour", label: "Detour", hint: "Trace the way round", swatch: "bg-emerald-600", icon: Signpost },
-];
+const DRAW_LOOK: Record<DrawKind, { swatch: string; icon: typeof Spline }> = {
+  full: { swatch: "bg-red-600", icon: Spline },
+  partial: { swatch: "bg-amber-500", icon: Spline },
+  detour: { swatch: "bg-emerald-600", icon: Signpost },
+};
 
 export function MapEditor() {
   const roadblocks = useStore((s) => s.roadblocks);
@@ -118,7 +116,6 @@ export function MapEditor() {
   const takingDown = draftChange?.kind === "remove" || draftChange?.kind === "done" ? draftChange.kind : null;
   /** The open roadblock is a past one (and not queued to come back): read-only, with Restore. */
   const openPast = draft && draftChange?.kind !== "restore" ? (archive.find((a) => a.roadblock.id === draft.id) ?? null) : null;
-  const canDraw = !!draft && !takingDown && !openPast;
 
   // The pin being edited is drawn from the inspector draft, so moving it or
   // drawing segments shows immediately and Cancel puts everything back.
@@ -189,7 +186,8 @@ export function MapEditor() {
 
   function openRoadblock(rb: Roadblock, fresh: boolean) {
     setIsNew(fresh);
-    setDraft(rb);
+    // Start from what the public sees. In an older roadblock a drawn stretch could have its own setting.
+    setDraft({ ...rb, modes: effectiveModes(rb) });
     setDrawing(null);
   }
 
@@ -197,6 +195,14 @@ export function MapEditor() {
     setDraft(null);
     setDrawing(null);
   }
+
+  /**
+   * If a roadblock that was just posted is still open here, close it. The open form is an old copy
+   * now, and a new roadblock got its real id from the database: saving it again would add it twice.
+   */
+  const closeIfPosted = useStableCallback((ids: string[]) => {
+    if (draft && ids.includes(draft.id)) closeInspector();
+  });
 
   function handleSelect(id: string) {
     if (draft?.id === id) return;
@@ -279,7 +285,7 @@ export function MapEditor() {
 
   /**
    * Full screen is for placing and drawing. Posting happens on the full receipt,
-   * next to the announcement form (every post needs an announcement).
+   * next to the announcement form.
    */
   function reviewReceipt() {
     setDrawing(null);
@@ -287,22 +293,17 @@ export function MapEditor() {
     // Wait for the page to return to its normal layout, then bring the receipt into view.
     setTimeout(() => {
       document.getElementById("post-receipt")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      if (!useStore.getState().pendingAnnouncements.length) {
-        toast("Add an announcement before posting", { description: "Every post needs one so the public knows what changed." });
-      }
+      const { needsAnnouncement, pendingAnnouncements } = useStore.getState();
+      if (needsAnnouncement && !pendingAnnouncements.length) toast("Add an announcement, or switch it off if it is not needed");
     }, 350);
   }
 
   /* ---------- Drawing closure segments ---------- */
 
   function startDraw(kind: DrawKind) {
-    if (!canDraw) {
-      toast("Place or open a roadblock first", { description: "Segments are drawn for the roadblock open in the inspector." });
-      return;
-    }
     setTool("select");
     // The map stays exactly where the admin put it: drawing never zooms or moves the map.
-    setDrawing({ kind, points: [], path: [], busy: false, firstRoad: "", legs: [], modes: draft?.modes ?? ["car", "motorcycle"] });
+    setDrawing({ kind, points: [], path: [], busy: false, firstRoad: "", legs: [] });
   }
 
   function rejectAt(at: LatLng, message: string) {
@@ -450,7 +451,6 @@ export function MapEditor() {
       road: dominantRoad(drawnRoads(drawing)),
       path: compactPath(drawing.path),
       lengthM: Math.round(drawnLength(drawing)),
-      modes: drawing.modes,
     };
     // A full stretch closes the road all day, so it ends any daily hours (see syncClosure).
     const endsHours = segment.kind === "full" && !!draft.dailyWindow;
@@ -459,7 +459,7 @@ export function MapEditor() {
     toast.success(`${segment.kind === "full" ? "Full" : "Partial"} block drawn on ${segment.road}`, {
       description: endsHours
         ? `${formatDistance(segment.lengthM)}. A full block closes the road all day, so this is now a full closure without daily hours.`
-        : `${formatDistance(segment.lengthM)} · blocks ${modesLabel(drawing.modes).toLowerCase()}. Save the roadblock to add it to the receipt.`,
+        : `${formatDistance(segment.lengthM)}. Save the roadblock to add it to the receipt.`,
     });
     if (segment.kind === "full" && draft.detourRoute && usesClosedRoad(draft.detourRoute.path, [segment])) {
       toast.warning("The detour now uses this closed stretch", {
@@ -481,7 +481,7 @@ export function MapEditor() {
 
   const inspectorOpen = draft !== null;
   const drawLength = drawing ? drawnLength(drawing) : 0;
-  const drawLook = drawing ? DRAW_KINDS.find((k) => k.kind === drawing.kind) : undefined;
+  const drawLook = drawing ? DRAW_LOOK[drawing.kind] : undefined;
   /** The second line of the drawing toolbar: what to do next. */
   const drawHint = !drawing
     ? ""
@@ -538,45 +538,6 @@ export function MapEditor() {
     );
   };
 
-  const drawButton = (d: (typeof DRAW_KINDS)[number]) => {
-    const active = drawing?.kind === d.kind;
-    return (
-      <Tooltip key={d.kind}>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            onClick={() => (active ? setDrawing(null) : startDraw(d.kind))}
-            aria-pressed={active}
-            aria-label={`Draw ${d.label.toLowerCase()}`}
-            className={cn(
-              "flex items-center gap-2.5 rounded-xl text-left text-sm transition",
-              enlarged ? "w-full px-2 py-1.5" : "p-1",
-              active ? "bg-slate-900 text-white shadow-md" : "text-slate-700 hover:bg-slate-100",
-              !canDraw && "opacity-45",
-            )}
-          >
-            <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg text-white", d.swatch)}>
-              <d.icon className="size-4" />
-            </span>
-            {enlarged && (
-              <span className="min-w-0">
-                <span className="block leading-tight font-medium">Draw {d.label.toLowerCase()}</span>
-                <span className={cn("block text-xs", active ? "text-slate-300" : "text-slate-500")}>
-                  {canDraw ? d.hint : "Open a roadblock first"}
-                </span>
-              </span>
-            )}
-          </button>
-        </TooltipTrigger>
-        {!enlarged && (
-          <TooltipContent side="bottom">
-            Draw {d.label.toLowerCase()} · {canDraw ? "snaps to roads" : "open a roadblock first"}
-          </TooltipContent>
-        )}
-      </Tooltip>
-    );
-  };
-
   const tools = [
     { id: "select" as const, label: "Select & move", hint: "Click pins to edit, drag to move", icon: MousePointer2, swatch: "bg-slate-700" },
     ...CLOSURE_PRESETS,
@@ -584,6 +545,7 @@ export function MapEditor() {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+      <RoadblocksNotice className="lg:col-span-2" />
       {/* ---------- Canvas ---------- */}
       <div
         className={cn(
@@ -627,13 +589,6 @@ export function MapEditor() {
         >
           {enlarged && <p className="px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wider text-slate-400 uppercase">Place a roadblock</p>}
           {tools.map(toolButton)}
-          {enlarged ? (
-            <p className="mt-1 border-t border-slate-100 px-2 pt-2 pb-0.5 text-xs font-semibold tracking-wider text-slate-400 uppercase">Draw on road</p>
-          ) : (
-            <span aria-hidden className="mx-0.5 w-px self-stretch bg-slate-200" />
-          )}
-          {DRAW_KINDS.map(drawButton)}
-
           {enlarged && (
             <>
               <div className="my-1 border-t border-slate-100" />
@@ -741,19 +696,6 @@ export function MapEditor() {
                   </Button>
                 </div>
               </div>
-              {/* A detour blocks nobody, so it has no "who it blocks" row. */}
-              {drawing.kind !== "detour" && (
-                <div className="mt-2 flex items-center gap-2 border-t border-white/10 pt-2">
-                  <span className="shrink-0 pl-1 text-xs font-semibold text-slate-300">This stretch blocks</span>
-                  <ModePicker
-                    dark
-                    label="Who this stretch blocks"
-                    value={drawing.modes}
-                    onChange={(modes) => setDrawing((d) => d && { ...d, modes })}
-                    className="flex-1 [&>button]:flex-row [&>button]:justify-center [&>button]:py-1.5"
-                  />
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -761,21 +703,6 @@ export function MapEditor() {
         {/* Top-right actions */}
         {!drawing && (
           <div className={cn("absolute z-[500] flex gap-2", enlarged ? "top-20" : "top-3", inspectorOpen && !enlarged ? "right-[370px] max-md:hidden" : "right-3")}>
-            {/* Hidden while the inspector is open: there's no room beside the tool palette then. */}
-            {!enlarged && !inspectorOpen && archive.length > 0 && (
-              <Button
-                variant="outline"
-                onClick={() => setLayers((l) => ({ ...l, past: !l.past }))}
-                aria-pressed={layers.past}
-                aria-label={layers.past ? "Hide past roadblocks" : "Show past roadblocks"}
-                title={layers.past ? "Hide past roadblocks" : "Show past roadblocks (off the public map)"}
-                className={cn("h-10 rounded-full shadow-lg", layers.past ? "border-slate-700 bg-slate-700 text-white hover:bg-slate-800 hover:text-white" : "bg-white/95")}
-              >
-                <History />
-                <span className="max-sm:hidden">{layers.past ? "Hide past" : "Show past"}</span>
-                <span className={cn("rounded-full px-1.5 text-xs tabular-nums", layers.past ? "bg-white/20" : "bg-slate-200 text-slate-700")}>{archive.length}</span>
-              </Button>
-            )}
             {enlarged && !inspectorOpen && (
               <Button variant="outline" onClick={() => setShowReceipt((v) => !v)} className="h-10 rounded-full bg-white/95 shadow-lg">
                 <ReceiptText /> <span className="max-sm:hidden">{showReceipt ? "Hide receipt" : "Show receipt"}</span>
@@ -819,8 +746,7 @@ export function MapEditor() {
                 changeDraft((d) => ({ ...d, detourRoute: undefined }));
                 toast("Detour deleted", { description: "Save the roadblock to add this to the receipt." });
               }}
-              onModesChange={(modes) => setDraft((d) => d && { ...d, modes })}
-              onSegmentModesChange={(id, modes) => updateSegments((segs) => segs.map((s) => (s.id === id ? { ...s, modes } : s)))}
+              onModesChange={(modes) => setDraft((d) => d && blockTraffic(d, modes))}
               onRadiusChange={(radiusM) => setDraft((d) => d && { ...d, radiusM })}
               onPatch={(patch) => changeDraft((d) => ({ ...d, ...patch }))}
               onToggleSegmentKind={(id) => {
@@ -859,25 +785,11 @@ export function MapEditor() {
           </div>
         )}
 
-        {/* Status bar */}
-        {enlarged && (
-          <div className="absolute bottom-3 left-1/2 z-[500] hidden -translate-x-1/2 items-center gap-3 rounded-full bg-white/95 px-4 py-1.5 text-xs whitespace-nowrap text-slate-600 shadow-lg lg:flex">
-            <span>{canvasPins.length} pins</span>
-            <span className="h-3 w-px bg-slate-200" />
-            <span>{canvasPins.reduce((n, r) => n + (r.segments?.length ?? 0), 0)} drawn segments</span>
-            <span className="h-3 w-px bg-slate-200" />
-            <span>{pending.length} queued change{pending.length === 1 ? "" : "s"}</span>
-            <span className="h-3 w-px bg-slate-200" />
-            <span>
-              Tool: {drawing ? (drawing.kind === "detour" ? "Draw detour" : `Draw ${drawing.kind} block`) : preset ? preset.label : "Select & move"}
-            </span>
-          </div>
-        )}
       </div>
 
       {/* ---------- Receipt + announcement queue ---------- */}
       <div className="min-w-0 space-y-6">
-        {!enlarged && <AuditReceipt selectedId={draft?.id} onSelect={handleReceiptSelect} />}
+        {!enlarged && <AuditReceipt selectedId={draft?.id} onSelect={handleReceiptSelect} onPosted={closeIfPosted} />}
         <AnnouncementQueue />
         <PastRoadblocks
           shownOnMap={layers.past}

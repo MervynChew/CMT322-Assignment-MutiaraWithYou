@@ -3,15 +3,11 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { isRealAccount, syncViewerUser } from "@/lib/auth/viewer";
-import {
-  buildSeed,
-  CURRENT_USER_ID,
-  ADMIN_USER_ID,
-  SEED_BASE,
-} from "@/lib/mock-data";
+import { ADMIN_USER_ID, CURRENT_USER_ID, SAMPLE_USERS } from "@/lib/mock-data";
 import type {
   ActivityItem,
   ArchivedRoadblock,
+  PastRoadblockFeed,
   PendingAnnouncement,
   LatLng,
   PendingChange,
@@ -20,6 +16,8 @@ import type {
   ReportLogEntry,
   Role,
   Roadblock,
+  RoadblockFeed,
+  RoadblocksStatus,
   TravelMode,
   User,
   Viewer,
@@ -34,8 +32,6 @@ export type UserPosition = LatLng & { label: string; accuracy?: number; at: stri
 type NewChange = { kind: PendingChange["kind"]; roadblock: Roadblock };
 
 type State = {
-  /** True once the seed has been shifted to the viewer's current date. */
-  seeded: boolean;
   /** True once the server's viewer has been applied to the screen (avoids a guest flash). */
   sessionReady: boolean;
   /** True once the screen settings saved in this browser have been read. */
@@ -51,10 +47,22 @@ type State = {
   /** When the viewer last opened the announcements list (drives the unread badge). */
   announcementsSeenAt: string | null;
   users: User[];
-  /** Roadblocks the public sees (map, home page, report form). */
+  /**
+   * Roadblocks the public sees (map, home page, report form). A copy of the server's list, only to
+   * draw the screens: the real ones are in the database, and this copy is never saved in the browser.
+   */
   roadblocks: Roadblock[];
-  /** Past roadblocks: off the public map, but kept so admins can restore them. Newest first. */
+  /** "ok" once a list has arrived. Before that, or after a failure, never tell people a road is open. */
+  roadblocksStatus: RoadblocksStatus;
+  /** When the server read the list we show (milliseconds). */
+  roadblocksReadAt: number;
+  /**
+   * Past roadblocks: off the public map, but kept so admins can restore them. Newest first.
+   * The server sends them only to an admin; for everyone else this stays empty.
+   */
   archive: ArchivedRoadblock[];
+  archiveStatus: RoadblocksStatus;
+  archiveReadAt: number;
   reports: Report[];
   pendingChanges: PendingChange[];
   /**
@@ -62,18 +70,25 @@ type State = {
    * Published announcements live in the database (src/lib/data/announcements.ts), not here.
    */
   pendingAnnouncements: PendingAnnouncement[];
+  /**
+   * The switch in the Post tab. On: Post waits for an announcement, so the admin does not forget it.
+   * Off: only the roadblocks are posted. It goes back on for every new post.
+   */
+  needsAnnouncement: boolean;
   activity: ActivityItem[];
   /** Viewer position for nearby alerts (unknown until they share it). */
   position: UserPosition | null;
 };
 
 type Actions = {
-  rebaseSeed: () => void;
-
   /** Called with the server's answer to "who is signed in?" (see components/layout/viewer-hydrator.tsx). */
   setViewer: (viewer: Viewer) => void;
   /** Called once the screen settings saved in this browser have been read. */
   markStorageReady: () => void;
+  /** Called with the server's list of roadblocks (see components/layout/roadblocks-sync.tsx). */
+  showRoadblocks: (feed: RoadblockFeed) => void;
+  /** The same for the past roadblocks, on admin pages. */
+  showPastRoadblocks: (feed: PastRoadblockFeed) => void;
 
   setModeFilter: (modes: TravelMode[]) => void;
   markAnnouncementsSeen: () => void;
@@ -87,12 +102,13 @@ type Actions = {
   discardChange: (id: string) => void;
   clearChanges: () => void;
   /**
-   * Call only after the server saved the post's announcements (publishPost). Applies the queued
-   * roadblock changes (roadblocks are still kept in this browser), and takes the posted
-   * announcements off the queue. A draft added while the post was on its way stays queued.
+   * Call only after the server saved the post (publishPost). Takes what was posted off the receipt;
+   * a draft added while the post was on its way stays. The posted roadblocks themselves come back
+   * from the database, with the server's answer (showRoadblocks).
    */
-  commitChanges: (postedAnnouncementIds: string[]) => { roadblocks: number };
+  markPosted: (changeIds: string[], announcementIds: string[]) => void;
   queueAnnouncement: (a: Omit<PendingAnnouncement, "id">) => void;
+  setNeedsAnnouncement: (on: boolean) => void;
   discardPendingAnnouncement: (id: string) => void;
 
   createReport: (roadblockId: string, entry: Omit<ReportEntry, "at">) => string;
@@ -107,8 +123,10 @@ type Actions = {
 
 export type Store = State & Actions;
 
-const seed = buildSeed(0);
 const ALL_MODES: TravelMode[] = ["car", "motorcycle", "pedestrian"];
+
+/** No past roadblocks on the screen (yet). */
+const NO_ARCHIVE: Pick<State, "archive" | "archiveStatus" | "archiveReadAt"> = { archive: [], archiveStatus: "loading", archiveReadAt: 0 };
 
 /**
  * Copies the server's viewer into the screen state. It waits until both have arrived:
@@ -128,7 +146,6 @@ function applyViewer(s: Pick<State, "viewer" | "storageReady" | "users">): Parti
 export const useStore = create<Store>()(
   persist(
     (set, get) => ({
-      seeded: false,
       sessionReady: false,
       storageReady: false,
       viewer: null,
@@ -136,26 +153,42 @@ export const useStore = create<Store>()(
       sessionUserId: null,
       modeFilter: ALL_MODES,
       announcementsSeenAt: null,
-      ...seed,
+      users: SAMPLE_USERS,
+      roadblocks: [],
+      roadblocksStatus: "loading",
+      roadblocksReadAt: 0,
+      ...NO_ARCHIVE,
+      reports: [],
+      activity: [],
       pendingChanges: [],
       pendingAnnouncements: [],
+      needsAnnouncement: true,
       position: null,
 
-      rebaseSeed: () => {
-        if (get().seeded) return;
-        // The seed is written as if it were 11:00 on SEED_BASE; move it so that moment is right now.
-        // Shifting by the exact time (not whole days) keeps "today" events in the past at any hour,
-        // so nothing reads "in 9h" first thing in the morning.
-        const seedNow = new Date(`${SEED_BASE}T11:00:00+08:00`).getTime();
-        const shift = (Date.now() - seedNow) / 86_400_000;
-        // Accounts carry no dates, and may hold sign-ups / profile edits restored from the browser.
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { users, ...dated } = buildSeed(shift);
-        set({ seeded: true, ...dated });
-      },
-
-      setViewer: (viewer) => set((s) => ({ viewer, ...applyViewer({ ...s, viewer }) })),
+      setViewer: (viewer) =>
+        set((s) => ({
+          viewer,
+          ...applyViewer({ ...s, viewer }),
+          // After an admin signs out, the next person on this computer must not find the past roadblocks here.
+          ...(viewer.role === "admin" ? {} : NO_ARCHIVE),
+        })),
       markStorageReady: () => set((s) => ({ storageReady: true, ...applyViewer({ ...s, storageReady: true }) })),
+
+      showRoadblocks: (feed) =>
+        set((s) => {
+          // A page visited earlier can hand over its older list again when it comes back on screen.
+          if (feed.readAt < s.roadblocksReadAt) return {};
+          if (feed.status === "ok") return { roadblocks: feed.roadblocks, roadblocksStatus: "ok", roadblocksReadAt: feed.readAt };
+          // A list we already have stays on the screen; it is only a little old.
+          return s.roadblocksStatus === "ok" ? {} : { roadblocksStatus: "failed", roadblocksReadAt: feed.readAt };
+        }),
+
+      showPastRoadblocks: (feed) =>
+        set((s) => {
+          if (feed.readAt < s.archiveReadAt) return {};
+          if (feed.status === "ok") return { archive: feed.past, archiveStatus: "ok", archiveReadAt: feed.readAt };
+          return s.archiveStatus === "ok" ? {} : { archiveStatus: "failed", archiveReadAt: feed.readAt };
+        }),
 
       setModeFilter: (modes) => set({ modeFilter: modes.length ? modes : ALL_MODES }),
       markAnnouncementsSeen: () => set({ announcementsSeenAt: new Date().toISOString() }),
@@ -191,6 +224,14 @@ export const useStore = create<Store>()(
               : s.pendingChanges.filter((c) => c !== existing),
           });
           const off = change.kind === "remove" || change.kind === "done";
+          const line = (c: PendingChange) => ({ pendingChanges: [...s.pendingChanges, c] });
+
+          if (change.kind === "restore") {
+            if (!s.archive.some((a) => a.roadblock.id === id)) return {};
+            // It is off the map, so any other change queued for it is too old to be posted: restore takes its place.
+            const next: PendingChange = { id: existing?.id ?? uid("chg"), kind: "restore", at, roadblock: change.roadblock };
+            return existing ? replace(next) : line(next);
+          }
 
           if (existing) {
             // Collapse multiple changes to the same roadblock into one receipt line.
@@ -210,7 +251,6 @@ export const useStore = create<Store>()(
           }
 
           const live = s.roadblocks.find((r) => r.id === id);
-          const line = (c: PendingChange) => ({ pendingChanges: [...s.pendingChanges, c] });
           switch (change.kind) {
             case "edit":
             case "done":
@@ -219,61 +259,31 @@ export const useStore = create<Store>()(
             case "remove":
               // Keep the roadblock as it is live (not with unsaved edits), so a restore brings that back.
               return live ? line({ id: uid("chg"), kind: "remove", at, roadblock: live }) : {};
-            case "restore":
-              if (!s.archive.some((a) => a.roadblock.id === id)) return {};
-              return line({ id: uid("chg"), kind: "restore", at, roadblock: change.roadblock });
             default:
               return line({ id: uid("chg"), kind: "add", at, roadblock: change.roadblock });
           }
         }),
 
   discardChange: (id) => set((s) => ({ pendingChanges: s.pendingChanges.filter((c) => c.id !== id) })),
-  clearChanges: () => set({ pendingChanges: [], pendingAnnouncements: [] }),
+  clearChanges: () => set({ pendingChanges: [], pendingAnnouncements: [], needsAnnouncement: true }),
 
   queueAnnouncement: (a) => set((s) => ({ pendingAnnouncements: [...s.pendingAnnouncements, { ...a, id: uid("an") }] })),
+  setNeedsAnnouncement: (on) => set({ needsAnnouncement: on }),
   discardPendingAnnouncement: (id) =>
     set((s) => ({ pendingAnnouncements: s.pendingAnnouncements.filter((a) => a.id !== id) })),
 
-  commitChanges: (postedAnnouncementIds) => {
-    const s0 = get();
-    const { pendingChanges, roadblocks } = s0;
-    const now = new Date().toISOString();
-    const by = adminName(s0);
-    let next = [...roadblocks];
-    let archive = [...s0.archive];
-    const log: ActivityItem[] = [];
-    for (const c of pendingChanges) {
-      const id = c.roadblock.id;
-      switch (c.kind) {
-        case "add":
-          next.push({ ...c.roadblock, lastUpdated: now });
-          break;
-        case "edit":
-          next = next.map((r) => (r.id === id ? { ...c.roadblock, lastUpdated: now } : r));
-          break;
-        case "remove":
-        case "done": {
-          next = next.filter((r) => r.id !== id);
-          const roadblock = c.kind === "done" ? { ...c.roadblock, status: "completed" as const, lastUpdated: now } : c.roadblock;
-          archive = [{ roadblock, reason: c.kind === "done" ? "done" : "removed", at: now, by }, ...archive.filter((a) => a.roadblock.id !== id)];
-          break;
-        }
-        case "restore":
-          archive = archive.filter((a) => a.roadblock.id !== id);
-          next.push({ ...c.roadblock, lastUpdated: now });
-          break;
-      }
-      log.push({ id: uid("ac"), at: now, kind: "post", text: POST_LOG[c.kind](c.roadblock.road) });
-    }
-    set((s) => ({
-      roadblocks: next,
-      archive,
-      pendingChanges: [],
-      pendingAnnouncements: s.pendingAnnouncements.filter((a) => !postedAnnouncementIds.includes(a.id)),
-      activity: [...log.reverse(), ...s.activity],
-    }));
-    return { roadblocks: pendingChanges.length };
-  },
+  markPosted: (changeIds, announcementIds) =>
+    set((s) => {
+      const at = new Date().toISOString();
+      const posted = s.pendingChanges.filter((c) => changeIds.includes(c.id));
+      const log = posted.map((c): ActivityItem => ({ id: uid("ac"), at, kind: "post", text: POST_LOG[c.kind](c.roadblock.road) }));
+      return {
+        pendingChanges: s.pendingChanges.filter((c) => !changeIds.includes(c.id)),
+        pendingAnnouncements: s.pendingAnnouncements.filter((a) => !announcementIds.includes(a.id)),
+        needsAnnouncement: true,
+        activity: [...log.reverse(), ...s.activity],
+      };
+    }),
 
   createReport: (roadblockId, entry) => {
     const max = Math.max(...get().reports.map((r) => Number(r.id.replace("RPT-", "")) || 0), 1000);
@@ -415,7 +425,8 @@ export const useSessionUserId = () => useStore((s) => s.sessionUserId ?? CURRENT
 export function applyPending(roadblocks: Roadblock[], pending: PendingChange[]): Roadblock[] {
   let next = [...roadblocks];
   for (const c of pending) {
-    if (c.kind === "add" || c.kind === "restore") next.push(c.roadblock);
+    // Another admin may have restored the same one already: then it is in the list, so don't draw it twice.
+    if (c.kind === "add" || c.kind === "restore") next = [...next.filter((r) => r.id !== c.roadblock.id), c.roadblock];
     if (c.kind === "edit") next = next.map((r) => (r.id === c.roadblock.id ? c.roadblock : r));
     if (takesDown(c)) next = next.filter((r) => r.id !== c.roadblock.id);
   }

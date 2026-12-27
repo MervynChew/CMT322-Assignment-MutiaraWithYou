@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { AREAS, CONSTRUCTION_PHASES, REPORT_CATEGORIES, SUBSCRIBER_COUNTS } from "@/lib/mock-data";
 import { closureClock, formatShortDate, isOverdue, relativeTime } from "@/lib/time";
 import { TickingCountdown } from "@/components/shared/countdown";
+import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
 import type { ActivityItem } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useStore } from "@/store/useStore";
@@ -47,6 +48,10 @@ function greeting(now: number | null) {
 export function AdminDashboard() {
   const now = useMinuteNow();
   const roadblocks = useStore((s) => s.roadblocks);
+  const status = useStore((s) => s.roadblocksStatus);
+  /** The time, but only once the roadblocks have loaded: before that, no panel may say "none". */
+  const ready = status === "ok" ? now : null;
+  const waiting = status === "failed" ? "Can't be shown right now." : "Loading…";
   const reports = useStore((s) => s.reports);
   const activity = useStore((s) => s.activity);
   const pendingCount = useStore((s) => s.pendingChanges.length + s.pendingAnnouncements.length);
@@ -55,7 +60,7 @@ export function AdminDashboard() {
   const live = roadblocks.filter((r) => r.status !== "completed");
 
   // Closure status breakdown (status palette, always labelled)
-  const overdueList = now ? live.filter((r) => isOverdue(r, now)) : [];
+  const overdueList = ready ? live.filter((r) => isOverdue(r, ready)) : [];
   const breakdown = [
     { label: "Full closure", value: live.filter((r) => r.status === "active" && r.closure === "full" && !overdueList.includes(r)).length, cls: "bg-red-500" },
     { label: "Partial closure", value: live.filter((r) => r.status === "active" && r.closure === "partial" && !overdueList.includes(r)).length, cls: "bg-amber-400" },
@@ -70,20 +75,20 @@ export function AdminDashboard() {
     value: reports.filter((r) => r.entries[0].category === c.value).length,
   })).sort((a, b) => b.value - a.value);
 
-  const closedNow = now
+  const closedNow = ready
     ? live
-        .map((rb) => ({ rb, clock: closureClock(rb, now) }))
+        .map((rb) => ({ rb, clock: closureClock(rb, ready) }))
         .filter((x) => x.clock?.closedNow)
         .sort((a, b) => a.clock!.target.getTime() - b.clock!.target.getTime())
     : [];
 
-  const upcoming = now
+  const upcoming = ready
     ? [
         ...live
-          .filter((r) => r.status === "scheduled" && new Date(r.startDate).getTime() - now < 30 * DAY)
+          .filter((r) => r.status === "scheduled" && new Date(r.startDate).getTime() - ready < 30 * DAY)
           .map((r) => ({ rb: r, when: r.startDate, kind: "Starts" as const })),
         ...live
-          .filter((r) => r.status === "active" && new Date(r.endDate).getTime() > now && new Date(r.endDate).getTime() - now < 45 * DAY)
+          .filter((r) => r.status === "active" && new Date(r.endDate).getTime() > ready && new Date(r.endDate).getTime() - ready < 45 * DAY)
           .map((r) => ({ rb: r, when: r.endDate, kind: "Ends" as const })),
       ].sort((a, b) => a.when.localeCompare(b.when))
     : [];
@@ -115,7 +120,7 @@ export function AdminDashboard() {
         title={`${greeting(now)}, Ops Admin`}
         description={
           now
-            ? `${new Intl.DateTimeFormat("en-MY", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kuala_Lumpur" }).format(now)} · ${live.length} closures tracked across ${AREAS.length} areas`
+            ? `${new Intl.DateTimeFormat("en-MY", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kuala_Lumpur" }).format(now)}${ready ? ` · ${live.length} closure${live.length === 1 ? "" : "s"} tracked across ${AREAS.length} areas` : ""}`
             : "Loading live data…"
         }
         actions={
@@ -135,13 +140,14 @@ export function AdminDashboard() {
       />
 
       <div className="space-y-5">
+        <RoadblocksNotice />
         <KpiCards />
 
         <div className="grid gap-5 lg:grid-cols-3">
           <Panel title="Closure status" icon={Construction}>
             <p className="text-3xl font-bold tabular-nums">
-              {live.length}
-              <span className="ml-1.5 text-sm font-medium text-slate-500">open roadblocks</span>
+              {ready ? live.length : "–"}
+              <span className="ml-1.5 text-sm font-medium text-slate-500">open roadblock{live.length === 1 ? "" : "s"}</span>
             </p>
             <div className="mt-4 flex h-3 gap-[2px] overflow-hidden rounded-full">
               {breakdown.map((b) =>
@@ -155,7 +161,7 @@ export function AdminDashboard() {
                 <li key={b.label} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
                   <span className={cn("size-2.5 rounded-full", b.cls)} />
                   <span className="text-slate-600">{b.label}</span>
-                  <b className="ml-auto text-slate-900 tabular-nums">{b.value}</b>
+                  <b className="ml-auto text-slate-900 tabular-nums">{ready ? b.value : "–"}</b>
                 </li>
               ))}
             </ul>
@@ -169,7 +175,8 @@ export function AdminDashboard() {
             <HBarList data={byCategory} />
           </Panel>
 
-          <Panel title="Construction progress" icon={Gauge} action={<span className="text-xs text-slate-500">avg {avgProgress}%</span>}>
+          <Panel title="Construction progress" icon={Gauge} action={activePhases.length > 0 && <span className="text-xs text-slate-500">avg {avgProgress}%</span>}>
+            {activePhases.length === 0 && <p className="py-6 text-center text-sm text-slate-500">{ready ? "No active closures." : waiting}</p>}
             <ul className="space-y-3">
               {activePhases.slice(0, 6).map((r) => {
                 const pct = Math.round((r.phaseIndex / (CONSTRUCTION_PHASES.length - 1)) * 100);
@@ -192,7 +199,7 @@ export function AdminDashboard() {
         <div className="grid gap-5 lg:grid-cols-3">
           <Panel title="Closed right now" icon={Radio} action={<span className="flex items-center gap-1 text-xs text-red-600"><span className="size-1.5 animate-pulse rounded-full bg-red-500" /> Live</span>}>
             {closedNow.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-500">{now ? "No roads closed at this moment." : "Loading…"}</p>
+              <p className="py-6 text-center text-sm text-slate-500">{ready ? "No roads closed at this moment." : waiting}</p>
             ) : (
               <ul className="space-y-2">
                 {closedNow.map(({ rb, clock }) => (
@@ -214,7 +221,7 @@ export function AdminDashboard() {
 
           <Panel title="Upcoming milestones" icon={CalendarClock}>
             {upcoming.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-500">Nothing in the next few weeks.</p>
+              <p className="py-6 text-center text-sm text-slate-500">{ready ? "Nothing in the next few weeks." : waiting}</p>
             ) : (
               <ol className="relative space-y-3 border-l-2 border-slate-100 pl-4">
                 {upcoming.slice(0, 6).map(({ rb, when, kind }) => (
@@ -233,6 +240,9 @@ export function AdminDashboard() {
           </Panel>
 
           <Panel title="Recent activity" icon={Activity} bodyClassName="max-h-80 overflow-y-auto">
+            {activity.length === 0 && (
+              <p className="py-6 text-center text-sm text-slate-500">Nothing yet. What you post or review in this browser tab shows here.</p>
+            )}
             <ul className="space-y-3">
               {activity.slice(0, 12).map((a) => {
                 const st = ACTIVITY_STYLE[a.kind];
@@ -264,6 +274,13 @@ export function AdminDashboard() {
               </TableRow>
             </TableHeader>
             <TableBody>
+              {hotspots.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-8 text-center text-slate-500">
+                    {ready ? "No area has an active closure or a report." : waiting}
+                  </TableCell>
+                </TableRow>
+              )}
               {hotspots.map((h) => (
                 <TableRow key={h.area.id}>
                   <TableCell className="pl-5 font-medium">{h.area.name}</TableCell>

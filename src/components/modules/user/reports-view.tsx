@@ -5,10 +5,12 @@ import { useState } from "react";
 import { FilePlus2, History } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuthGate } from "@/components/shared/auth-gate";
+import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
+import { useStore } from "@/store/useStore";
 import { ReportForm, type ReportPrefill } from "./report-form";
 import { ReportHistory } from "./report-history";
 
-/** What a link such as /reports?tab=new&roadblock=rb-02&at=… asks the page to show. */
+/** What a link such as /reports?tab=new&roadblock=<id>&at=… asks the page to show. */
 function prefillFrom(params: { get(name: string): string | null }, key: string): ReportPrefill | null {
   const roadblockId = params.get("roadblock");
   if (!roadblockId) return null;
@@ -17,6 +19,9 @@ function prefillFrom(params: { get(name: string): string | null }, key: string):
 
 export function ReportsView() {
   const params = useSearchParams();
+  // The form needs the list of roadblocks: a report is always about one of them.
+  const status = useStore((s) => s.roadblocksStatus);
+  const canReport = useStore((s) => s.roadblocks.some((r) => r.status !== "completed"));
   const linkKey = params.toString();
   const [tab, setTab] = useState(params.get("tab") === "mine" ? "mine" : "new");
   const [prefill, setPrefill] = useState<ReportPrefill | null>(() => prefillFrom(params, linkKey));
@@ -54,13 +59,24 @@ export function ReportsView() {
           </TabsList>
         </div>
         <TabsContent value="new">
-          <ReportForm
-            prefill={prefill}
-            onSubmitted={() => {
-              setTab("mine");
-              setPrefill(null);
-            }}
-          />
+          {status === "ok" && canReport ? (
+            <ReportForm
+              prefill={prefill}
+              onSubmitted={() => {
+                setTab("mine");
+                setPrefill(null);
+              }}
+            />
+          ) : (
+            <div className="mx-auto max-w-2xl">
+              <RoadblocksNotice />
+              {status !== "failed" && (
+                <p role="status" className="rounded-3xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+                  {status === "loading" ? "Loading the roadblocks…" : "There are no roadblocks on the map right now, so there is nothing to report."}
+                </p>
+              )}
+            </div>
+          )}
         </TabsContent>
         <TabsContent value="mine">
           <ReportHistory

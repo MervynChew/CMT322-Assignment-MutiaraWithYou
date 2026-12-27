@@ -10,6 +10,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { AreaChoice } from "@/lib/areas";
 import { cn } from "@/lib/utils";
+import { useMinuteNow } from "@/hooks/use-now";
+import { allowedAreas, areasFor, closedPeriod, matchProblem, suggestedPeriod, type PostedRoadblock } from "@/lib/post-match";
 import { malaysiaDay, malaysiaMidnight } from "@/lib/time";
 import type { Announcement } from "@/lib/types";
 import { ANNOUNCEMENT_PDF_MAX_BYTES, type AnnouncementDraft } from "@/lib/validation/announcement";
@@ -27,6 +29,8 @@ const toInput = (iso?: string) => (iso ? malaysiaDay(iso) : "");
 const toIso = (v: string) => (v ? malaysiaMidnight(v) : undefined);
 const FIELDS_WITH_A_SPOT = ["title", "body", "areaIds", "period", "pdf"];
 
+const NO_ROADBLOCKS: PostedRoadblock[] = [];
+
 /** Title, details, affected location, period, priority and PDF attachment. Shared by the Post queue and the Announcements page. */
 export function AnnouncementForm({
   initial,
@@ -35,6 +39,7 @@ export function AnnouncementForm({
   onSubmit,
   onCancel,
   idPrefix = "an",
+  roadblocks = NO_ROADBLOCKS,
 }: {
   initial?: Partial<AnnouncementValues>;
   submitLabel: string;
@@ -42,13 +47,22 @@ export function AnnouncementForm({
   onSubmit: (values: AnnouncementValues) => void | Promise<AnnouncementSaveResult | void>;
   onCancel?: () => void;
   idPrefix?: string;
+  /** Post tab: the roadblocks in the same post. The location and dates follow them (src/lib/post-match.ts). */
+  roadblocks?: PostedRoadblock[];
 }) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [body, setBody] = useState(initial?.body ?? "");
-  // A new announcement starts with no location picked, so the admin has to choose one.
-  const [areaIds, setAreaIds] = useState<AreaChoice>(initial?.areaIds ?? null);
-  const [effective, setEffective] = useState(toInput(initial?.periodStart));
-  const [periodEnd, setPeriodEnd] = useState(toInput(initial?.periodEnd));
+  // undefined = not touched yet, so the form can still fill it in from the roadblocks in the post.
+  // Without roadblocks nothing is picked, so the admin has to choose a location.
+  const [pickedAreas, setPickedAreas] = useState<AreaChoice | undefined>(initial?.areaIds);
+  const [pickedStart, setPickedStart] = useState<string | undefined>(initial && toInput(initial.periodStart));
+  const [pickedEnd, setPickedEnd] = useState<string | undefined>(initial && toInput(initial.periodEnd));
+  const now = useMinuteNow();
+  const areaIds = areasFor(pickedAreas, roadblocks);
+  const closed = closedPeriod(roadblocks, areaIds);
+  const suggested = now === null ? null : suggestedPeriod(roadblocks, areaIds, malaysiaDay(new Date(now).toISOString()));
+  const effective = pickedStart ?? suggested?.start ?? "";
+  const periodEnd = pickedEnd ?? suggested?.end ?? "";
   const [priority, setPriority] = useState<Announcement["priority"]>(initial?.priority ?? "info");
   const [pdf, setPdf] = useState<{ name: string; url?: string; size?: number; file?: File } | null>(
     initial?.pdfName ? { name: initial.pdfName, url: initial.pdfUrl } : null,
@@ -81,6 +95,8 @@ export function AnnouncementForm({
     if (!areaIds) errs.areaIds = "Pick the affected location, or All areas.";
     if (periodEnd && !effective) errs.period = "Add the effective date too.";
     else if (effective && periodEnd && periodEnd < effective) errs.period = "Period end must be after the start.";
+    const mismatch = areaIds && matchProblem({ areaIds, periodStart: effective || null, periodEnd: periodEnd || null }, roadblocks);
+    if (mismatch) errs[mismatch.field] = mismatch.message;
     setErrors(errs);
     if (Object.keys(errs).length || !areaIds) return;
 
@@ -107,9 +123,9 @@ export function AnnouncementForm({
       setErrors({});
       setTitle("");
       setBody("");
-      setAreaIds(null);
-      setEffective("");
-      setPeriodEnd("");
+      setPickedAreas(undefined);
+      setPickedStart(undefined);
+      setPickedEnd(undefined);
       setPriority("info");
       setPdf(null);
     });
@@ -118,7 +134,8 @@ export function AnnouncementForm({
   const id = (s: string) => `${idPrefix}-${s}`;
 
   return (
-    <form onSubmit={submit} className="grid gap-4" noValidate>
+    // grid-cols-1 keeps the form as wide as its card, so a long PDF name is cut with "…".
+    <form onSubmit={submit} className="grid grid-cols-1 gap-4" noValidate>
       <div className="grid gap-1.5">
         <Label htmlFor={id("title")}>Title</Label>
         <Input id={id("title")} value={title} onChange={(e) => setTitle(e.target.value)} aria-invalid={!!errors.title} placeholder="e.g. Weekend closure at Jalan Macallum" className="h-10 rounded-xl" />
@@ -135,8 +152,9 @@ export function AnnouncementForm({
         </Label>
         <AreaPicker
           value={areaIds}
+          allowed={roadblocks.length ? allowedAreas(roadblocks) : undefined}
           onChange={(picked) => {
-            setAreaIds(picked);
+            setPickedAreas(picked);
             // The message goes away once the admin picks, not only on the next submit.
             setErrors((e) => ({ ...e, areaIds: "" }));
           }}
@@ -148,11 +166,11 @@ export function AnnouncementForm({
       <div className="grid grid-cols-2 gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor={id("date")}>Effective date</Label>
-          <Input id={id("date")} type="date" value={effective} onChange={(e) => setEffective(e.target.value)} className="h-10 rounded-xl" />
+          <Input id={id("date")} type="date" value={effective} max={closed?.start} onChange={(e) => setPickedStart(e.target.value)} className="h-10 rounded-xl" />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={id("end")}>Period ends</Label>
-          <Input id={id("end")} type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} aria-invalid={!!errors.period} className="h-10 rounded-xl" />
+          <Input id={id("end")} type="date" value={periodEnd} min={closed?.end} onChange={(e) => setPickedEnd(e.target.value)} aria-invalid={!!errors.period} className="h-10 rounded-xl" />
         </div>
         {errors.period && <p className="col-span-2 text-xs text-destructive">{errors.period}</p>}
       </div>
@@ -165,13 +183,13 @@ export function AnnouncementForm({
         </ToggleGroup>
       </div>
 
-      <div className="grid gap-1.5">
+      <div className="grid grid-cols-1 gap-1.5">
         <Label>Attachment (PDF)</Label>
         {pdf ? (
           <div className="flex items-center gap-3 rounded-2xl border border-red-100 bg-red-50/50 p-3">
             <span className="flex size-10 items-center justify-center rounded-xl bg-red-600 text-[10px] font-bold text-white">PDF</span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{pdf.name}</p>
+              <p className="truncate text-sm font-medium" title={pdf.name}>{pdf.name}</p>
               <p className="text-xs text-slate-500">{pdf.size ? `${(pdf.size / 1024).toFixed(0)} KB · ` : ""}ready to attach</p>
             </div>
             <Button type="button" variant="ghost" size="icon-sm" className="rounded-full" onClick={() => setPdf(null)} aria-label="Remove PDF">

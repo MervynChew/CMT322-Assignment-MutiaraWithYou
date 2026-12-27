@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Construction, FileWarning, TrainFront } from "lucide-react";
+import { ArrowRight, CalendarClock, Construction, TrainFront } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/store/useStore";
 import { LRT_STATIONS } from "@/lib/mock-data";
+import type { Roadblock } from "@/lib/types";
 
 const LINE_1 = "Stay updated on ";
 const LINE_2 = "Mutiara Line";
@@ -35,8 +36,9 @@ export function Hero() {
   const done = count >= FULL.length;
 
   const roadblocks = useStore((s) => s.roadblocks);
-  const active = roadblocks.filter((r) => r.status === "active").length;
-  const reports = useStore((s) => s.reports.length);
+  const loaded = useStore((s) => s.roadblocksStatus === "ok");
+  // A dash, not 0, until the list has loaded.
+  const countOf = (status: Roadblock["status"]) => (loaded ? roadblocks.filter((r) => r.status === status).length : "–");
 
   return (
     <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-blue-900 via-blue-800 to-blue-600 px-6 py-10 text-white shadow-xl shadow-blue-900/20 sm:px-10 sm:py-14">
@@ -86,9 +88,9 @@ export function Hero() {
 
         <dl className="mt-8 grid max-w-md grid-cols-3 gap-3">
           {[
-            { label: "Active closures", value: active, Icon: Construction },
+            { label: "Active closures", value: countOf("active"), Icon: Construction },
             { label: "Stations", value: LRT_STATIONS.length, Icon: TrainFront },
-            { label: "Citizen reports", value: reports, Icon: FileWarning },
+            { label: "Upcoming closures", value: countOf("scheduled"), Icon: CalendarClock },
           ].map(({ label, value, Icon }) => (
             <div key={label} className="rounded-2xl bg-white/10 p-3 ring-1 ring-white/15 backdrop-blur">
               <Icon className="size-4 text-sky-200" />
