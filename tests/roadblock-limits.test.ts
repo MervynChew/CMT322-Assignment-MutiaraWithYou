@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_RADIUS_M } from "@/components/modules/gov/closure-presets";
+import { RADIUS_MAX, RADIUS_MIN } from "@/lib/blocked-zone";
 import { CONSTRUCTION_PHASES, SITE_IMAGES, TRAVEL_MODES } from "@/lib/mock-data";
 import { PENANG_BOX } from "@/lib/validation/road";
-import { DESCRIPTION_MAX, DETOUR_NOTE_MAX, MAX_DETOUR_ROADS, MAX_LINE_POINTS, RADIUS_MAX, RADIUS_MIN, ROAD_MAX } from "@/lib/validation/roadblock";
+import { DESCRIPTION_MAX, DETOUR_NOTE_MAX, MAX_DETOUR_ROADS, MAX_LINE_POINTS, ROAD_MAX } from "@/lib/validation/roadblock";
 
 // Some limits are written twice: in the app, for a friendly message, and in the database, as the last
 // lock. These tests read the migration file and fail if one of the two changes without the other.

@@ -105,6 +105,33 @@ describe("markPosted: after the server saved a post", () => {
   });
 });
 
+describe("queueChange: nothing gets on the receipt with a drawn line outside its blocked zone", () => {
+  // An older roadblock: the circle is 330 m, but the detour goes about 613 m from the pin.
+  const old = {
+    ...rb("a"), lat: 5.4, lng: 100.3, radiusM: 330,
+    detourRoute: { path: [{ lat: 5.4, lng: 100.3 }, { lat: 5.4 + 613 / 111_195, lng: 100.3 }], roads: [], lengthM: 613 },
+  } as Roadblock;
+  const queuedRadius = () => state().pendingChanges.map((c) => c.roadblock.radiusM);
+
+  test.each(["edit", "done"] as const)("%s: the circle grows to cover it", (kind) => {
+    state().showRoadblocks({ status: "ok", readAt: 10, roadblocks: [old] });
+    state().queueChange({ kind, roadblock: old });
+    expect(queuedRadius()).toEqual([620]);
+  });
+
+  test("add, and then a change to it", () => {
+    state().queueChange({ kind: "add", roadblock: old });
+    state().queueChange({ kind: "edit", roadblock: { ...old, radiusM: 100 } });
+    expect(queuedRadius()).toEqual([620]);
+  });
+
+  test("restore from the past list, where the admin never sees the form", () => {
+    state().showPastRoadblocks({ status: "ok", readAt: 10, past: [{ roadblock: old, reason: "removed", at: "", by: "" }] });
+    state().queueChange({ kind: "restore", roadblock: old });
+    expect(queuedRadius()).toEqual([620]);
+  });
+});
+
 describe("past roadblocks: only for admins", () => {
   const past = (id: string): ArchivedRoadblock => ({ roadblock: rb(id), reason: "removed", at: "2026-12-27T04:00:00.000Z", by: "Admin D" });
   const person = (role: "public" | "admin") => ({ role, id: "u1", name: "Someone", email: "s@test.invalid", phone: "", memberSince: null, notifications: {}, followedAreas: [] }) as unknown as Viewer;
