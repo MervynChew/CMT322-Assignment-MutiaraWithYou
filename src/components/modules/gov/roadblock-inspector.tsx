@@ -11,11 +11,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
-import { formatDistance, segmentReach } from "@/lib/geo";
+import { RADIUS_MAX, RADIUS_MIN, zoneProblem } from "@/lib/blocked-zone";
+import { formatDistance } from "@/lib/geo";
 import { detourLabel, detourProblem } from "@/lib/detour";
 import { CLOSURE_TYPES, closureTypeOf } from "@/lib/closure-type";
 import { formatDate, formatPeriod, formatWindow, malaysiaDay, malaysiaDayEnd, malaysiaMidnight } from "@/lib/time";
-import { DESCRIPTION_MAX, DETOUR_NOTE_MAX, RADIUS_MAX, RADIUS_MIN, ROAD_MAX, roadblockProblem } from "@/lib/validation/roadblock";
+import { DESCRIPTION_MAX, DETOUR_NOTE_MAX, ROAD_MAX, roadblockProblem } from "@/lib/validation/roadblock";
 import { useMinuteNow } from "@/hooks/use-now";
 import type { ArchivedRoadblock, ClosureSegment, ClosureType, Roadblock, TravelMode } from "@/lib/types";
 import { ModePicker } from "@/components/shared/travel-modes";
@@ -54,6 +55,7 @@ export function RoadblockInspector({
   onShowDetour,
   onRemoveDetour,
   onModesChange,
+  minRadius,
   onRadiusChange,
   onPatch,
   className,
@@ -82,6 +84,8 @@ export function RoadblockInspector({
   onRemoveDetour: () => void;
   /** Who is blocked lives on the canvas draft, with the drawn stretches that follow it. */
   onModesChange: (modes: TravelMode[]) => void;
+  /** The smallest circle that covers the closed roads and the detour. The slider stops here. */
+  minRadius: number;
   /** The blocked zone is drawn on the canvas, so it lives on the canvas draft too. */
   onRadiusChange: (radiusM: number) => void;
   /** Updates fields that show on the map (closure type, status, hours, dates) on the canvas draft. */
@@ -106,12 +110,9 @@ export function RoadblockInspector({
   const segments = form.segments ?? [];
   const detourRoute = form.detourRoute;
   /** Shown under the detour, and stops Save, e.g. after a full block was drawn on the detour's road. */
-  const detourIssue = detourProblem(form);
+  const detourIssue = zoneProblem(form) ?? detourProblem(form);
   const derivedClosure: ClosureType | null = segments.length ? (segments.some((x) => x.kind === "full") ? "full" : "partial") : null;
   const type = closureTypeOf(form);
-  /** Furthest any drawn stretch reaches from the pin: the blocked zone can't be smaller. */
-  const reach = segmentReach(form, segments);
-  const minRadius = Math.max(RADIUS_MIN, Math.ceil(reach / 10) * 10);
 
   const set = <K extends keyof Roadblock>(k: K, v: Roadblock[K]) => setForm((f) => ({ ...f, [k]: v }));
   const now = useMinuteNow();
@@ -387,13 +388,12 @@ export function RoadblockInspector({
               max={RADIUS_MAX}
               step={10}
               value={form.radiusM}
-              // Never smaller than the drawn stretches: every drawing stays inside its roadblock's zone.
               onChange={(e) => onRadiusChange(Math.max(minRadius, Number(e.target.value)))}
               aria-describedby="ins-radius-hint"
               className="mt-2 w-full accent-blue-700"
             />
-            {segments.length > 0 && form.radiusM === minRadius && (
-              <p id="ins-radius-hint" className="mt-1 text-xs leading-snug text-slate-500">This is the smallest size that still covers the drawn stretches.</p>
+            {minRadius > RADIUS_MIN && form.radiusM === minRadius && (
+              <p id="ins-radius-hint" className="mt-1 text-xs leading-snug text-slate-500">This is the smallest size that still covers the drawn lines.</p>
             )}
           </div>
 

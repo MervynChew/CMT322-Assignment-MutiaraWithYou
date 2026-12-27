@@ -158,13 +158,6 @@ export function suggestRoutes(stops: LatLng[], roadblocks: Roadblock[]): RouteSu
   });
 }
 
-/** How far any drawn stretch reaches from the pin, in metres (0 when nothing is drawn). */
-export function segmentReach(pin: LatLng, segments: { path: LatLng[] }[] = []): number {
-  let far = 0;
-  for (const s of segments) for (const p of s.path) far = Math.max(far, haversine(pin, p));
-  return far;
-}
-
 /** Two opposite corners of the square around a circle (for fitting the map to it). */
 export function circleBounds(c: LatLng, radiusM: number): LatLng[] {
   const dLat = radiusM / 110_540;

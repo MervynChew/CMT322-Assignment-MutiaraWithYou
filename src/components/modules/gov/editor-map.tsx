@@ -11,7 +11,6 @@ import { DETOUR_COLOR, DetourLine } from "@/components/modules/map/detour-line";
 import { StableMap } from "@/components/modules/map/stable-map";
 import { cn } from "@/lib/utils";
 import { haversine } from "@/lib/geo";
-import { DETOUR_REACH_M } from "@/lib/detour";
 import { formatShortDate } from "@/lib/time";
 import { takesDown } from "@/store/useStore";
 
@@ -108,8 +107,8 @@ export default function EditorMap({
   const selected = pins.find((r) => r.id === selectedId);
   const selectedPast = past.find((a) => a.roadblock.id === selectedId)?.roadblock;
   const drawingDetour = drawing?.kind === "detour";
-  /** Where the next click must stay: inside the blocked zone for a closure, within 2 km of the pin for a detour. */
-  const limitM = selected ? (drawingDetour ? DETOUR_REACH_M : selected.radiusM) : Infinity;
+  /** Where the next click must stay: inside the blocked zone, for a closed road and for the detour. */
+  const limitM = selected ? selected.radiusM : Infinity;
   const crosshair = placing || !!drawing;
   // While drawing, pins let clicks through so a point can be placed right next to (or under) one.
   const mapClass = cn(
@@ -140,22 +139,12 @@ export default function EditorMap({
           radius={selected.radiusM}
           interactive={false}
           pathOptions={
-            drawing && !drawingDetour
+            drawing
               ? { color: "#1d4ed8", weight: 2.5, fillColor: "#3b82f6", fillOpacity: 0.1, dashArray: "6 6" }
               : selected.segments?.length
               ? { color: "#64748b", weight: 1.5, fillColor: "#94a3b8", fillOpacity: 0.06, dashArray: "3 7" }
               : { color: "#1d4ed8", weight: 2, fillColor: "#3b82f6", fillOpacity: 0.12, dashArray: "4 6" }
           }
-        />
-      )}
-
-      {/* While drawing a detour: a faint ring 2 km round the pin. The detour must stay inside it. */}
-      {selected && drawingDetour && (
-        <Circle
-          center={[selected.lat, selected.lng]}
-          radius={DETOUR_REACH_M}
-          interactive={false}
-          pathOptions={{ color: DETOUR_COLOR, weight: 1.5, opacity: 0.7, fill: false, dashArray: "2 8" }}
         />
       )}
 

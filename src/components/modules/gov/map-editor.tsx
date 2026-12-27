@@ -25,21 +25,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/mock-data";
-import { formatDistance, haversine, segmentReach } from "@/lib/geo";
+import { drawnReach, fitRadius, RADIUS_MAX, smallestRadius, zoneProblem } from "@/lib/blocked-zone";
+import { formatDistance, haversine } from "@/lib/geo";
 import { CLOSURE_TYPES, syncClosure, type ClosureTypeId } from "@/lib/closure-type";
 import { compactPath, dominantRoad, MAX_SEGMENT_M, type RoadPiece } from "@/lib/road-snap";
 import { snapRoadPoint, traceRoadPiece } from "@/lib/actions/road";
 import {
-  DETOUR_REACH_M,
   detourFocusPoints,
   detourLabel,
   detourLengthProblem,
-  detourReach,
-  detourReachProblem,
   detourRoadNames,
   usesClosedRoad,
 } from "@/lib/detour";
-import { RADIUS_MAX, ZONE_TOLERANCE_M } from "@/lib/validation/roadblock";
 import { blockTraffic, effectiveModes } from "@/lib/blocked-traffic";
 import type { ArchivedRoadblock, ClosureSegment, DetourRoute, LatLng, PendingChange, Roadblock } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
@@ -60,6 +57,12 @@ const EditorMap = dynamic(() => import("./editor-map"), {
 });
 
 type Tool = "select" | ClosurePreset["id"];
+
+/** A click moves onto the middle of the road, which can be this far past the circle. Then the circle grows a little. */
+const SNAP_SLACK_M = 12;
+
+const widened = (rb: Roadblock) =>
+  toast(`Blocked zone widened to ${formatDistance(rb.radiusM)}`, { description: "So it covers the closed roads and the detour." });
 
 /**
  * Drawing state: the clicked points, and one road piece (the road as it really runs) between each
@@ -186,8 +189,14 @@ export function MapEditor() {
 
   function openRoadblock(rb: Roadblock, fresh: boolean) {
     setIsNew(fresh);
-    // Start from what the public sees. In an older roadblock a drawn stretch could have its own setting.
-    setDraft({ ...rb, modes: effectiveModes(rb) });
+    // Start from what the public sees. In an older roadblock a drawn stretch could have its own setting,
+    // and the detour could go outside the circle.
+    const change = pending.find((c) => c.roadblock.id === rb.id);
+    const viewOnly = change ? takesDown(change) : archive.some((a) => a.roadblock.id === rb.id);
+    const fitted = viewOnly ? rb : fitRadius(rb);
+    // Lines more than 1 km away can't be covered. Then the form says what to do.
+    if (fitted !== rb && !zoneProblem(fitted)) widened(fitted);
+    setDraft({ ...fitted, modes: effectiveModes(rb) });
     setDrawing(null);
   }
 
@@ -204,20 +213,29 @@ export function MapEditor() {
     if (draft && ids.includes(draft.id)) closeInspector();
   });
 
+  /** A pin was clicked: open it and zoom in on it. (Not called while drawing, so the map stays still then.) */
   function handleSelect(id: string) {
-    if (draft?.id === id) return;
+    if (draft?.id === id) return revealOnMap(draft, "pin", true);
     const rb =
       draftMap.find((r) => r.id === id) ??
       pending.find((c) => c.roadblock.id === id)?.roadblock ??
       archive.find((a) => a.roadblock.id === id)?.roadblock;
-    if (rb) openRoadblock(rb, pending.some((c) => c.kind === "add" && c.roadblock.id === id));
+    if (!rb) return;
+    openRoadblock(rb, pending.some((c) => c.kind === "add" && c.roadblock.id === id));
+    revealOnMap(rb, "pin", true);
   }
 
   /** Zooms to a roadblock, its drawn stretches and its detour. */
-  function revealOnMap(rb: Roadblock, key: string) {
-    const points = [...(rb.segments?.flatMap((s) => s.path) ?? []), ...(rb.detourRoute?.path ?? [])];
-    if (points.length) setFocus({ kind: "bounds", points: [rb, ...points], key: `${key}-${rb.id}-${Date.now()}`, maxZoom: 17 });
-    else flyTo(rb);
+  function revealOnMap(rb: Roadblock, key: string, zoomInOnly = false) {
+    setFocus({
+      kind: "bounds",
+      points: [rb, ...(rb.segments?.flatMap((s) => s.path) ?? []), ...(rb.detourRoute?.path ?? [])],
+      key: `${key}-${rb.id}-${Date.now()}`,
+      maxZoom: 17,
+      zoomInOnly,
+      // On a phone the form covers the whole map, so there is no free side to aim for.
+      padBottomRight: window.innerWidth < 640 ? [40, 40] : undefined,
+    });
   }
 
   /** Receipt line clicked → highlight that roadblock (and its drawn segments) on the canvas. */
@@ -238,29 +256,18 @@ export function MapEditor() {
   }
 
   /**
-   * Moving a pin keeps its drawn stretches inside its blocked zone: the radius
+   * Moving a pin keeps its closed roads and its detour inside the blocked zone: the radius
    * grows to cover them, and a move that would need more than the limit is undone.
    */
   function movedWithinZone(rb: Roadblock, at: LatLng): Roadblock | null {
-    // The detour must stay within 2 km of the pin, wherever the pin goes.
-    const detourFar = rb.detourRoute ? detourReach(at, rb.detourRoute.path) : 0;
-    if (detourFar > DETOUR_REACH_M) {
-      toast.error("Pin is too far from its detour", {
-        description: `The detour would be ${formatDistance(detourFar)} away, beyond the ${formatDistance(DETOUR_REACH_M)} limit. Move the pin closer, or redraw the detour.`,
-      });
+    const moved = fitRadius({ ...rb, ...at });
+    const problem = zoneProblem(moved);
+    if (problem) {
+      toast.error("The pin is too far from its drawn lines", { description: problem });
       return null;
     }
-    const reach = segmentReach(at, rb.segments);
-    if (reach <= rb.radiusM) return { ...rb, ...at };
-    const radiusM = Math.ceil(reach / 10) * 10;
-    if (radiusM > RADIUS_MAX) {
-      toast.error("Pin is too far from its drawn stretches", {
-        description: `They'd be ${formatDistance(reach)} away, beyond the ${formatDistance(RADIUS_MAX)} limit. Move the pin closer to them.`,
-      });
-      return null;
-    }
-    toast(`Blocked zone widened to ${formatDistance(radiusM)}`, { description: "So the drawn stretches stay inside it." });
-    return { ...rb, ...at, radiusM };
+    if (moved.radiusM > rb.radiusM) widened(moved);
+    return moved;
   }
 
   function handleMove(id: string, at: LatLng) {
@@ -314,16 +321,20 @@ export function MapEditor() {
   /** Refuses a point outside the roadblock's blocked zone, offering to widen the zone when that's possible. */
   function rejectOutside(at: LatLng, distance: number, what = "That point") {
     setReject({ at, key: Date.now() });
-    const needed = Math.ceil((distance + 15) / 10) * 10;
-    if (needed > RADIUS_MAX) {
+    const needed = Math.min(RADIUS_MAX, Math.ceil((distance + 15) / 10) * 10);
+    if (distance > RADIUS_MAX) {
       toast.error(`${what} is outside this roadblock's blocked zone`, {
-        description: `It's ${formatDistance(distance)} from the pin, beyond the ${formatDistance(RADIUS_MAX)} limit. Draw closer to the pin, or add a separate roadblock there.`,
+        description: `It's ${formatDistance(distance)} from the pin, beyond the ${formatDistance(RADIUS_MAX)} limit. Draw closer to the pin${drawing?.kind === "detour" ? "" : ", or add a separate roadblock there"}.`,
       });
       return;
     }
     toast.error(`${what} is outside this roadblock's blocked zone`, {
       description: `Draw inside the blue circle (${formatDistance(draft?.radiusM ?? 0)}), or make the radius bigger first.`,
-      action: { label: `Make it ${formatDistance(needed)}`, onClick: () => setDraft((d) => d && { ...d, radiusM: needed }) },
+      action: {
+        label: `Make it ${formatDistance(needed)}`,
+        // The message can still be there after another roadblock was opened, or after the circle grew more.
+        onClick: () => setDraft((d) => (d && d.id === draft?.id && d.radiusM < needed ? { ...d, radiusM: needed } : d)),
+      },
     });
   }
 
@@ -338,15 +349,13 @@ export function MapEditor() {
     if (!drawing || drawing.busy || !draft) return;
     const current = drawing;
     const detour = current.kind === "detour";
-    // A closure must stay inside the blocked zone (the blue circle); a detour within 2 km of the pin.
-    const allowed = (p: LatLng) => haversine(p, draft) <= (detour ? DETOUR_REACH_M : draft.radiusM + ZONE_TOLERANCE_M);
-    if (detour) {
-      const tooFar = detourReachProblem(draft, [at]);
-      if (tooFar) return rejectAt(at, tooFar);
-    } else {
-      const clickDist = haversine(at, draft);
-      if (clickDist > draft.radiusM) return rejectOutside(at, clickDist);
-    }
+    // A closed road and a detour must both stay inside the blocked zone (the blue circle).
+    const limitM = Math.min(RADIUS_MAX, draft.radiusM + SNAP_SLACK_M);
+    const allowed = (p: LatLng) => haversine(p, draft) <= limitM;
+    const clickDist = haversine(at, draft);
+    if (clickDist > draft.radiusM) return rejectOutside(at, clickDist);
+    /** Grows the circle over a new piece of line. Our server takes a moment, so another roadblock can be open by now. */
+    const cover = (path: LatLng[]) => setDraft((d) => (d?.id === draft.id ? fitRadius(d, path) : d));
     setDrawing({ ...current, busy: true });
     /** Stops here: the point is refused with a message, and the drawing is unchanged. */
     const refuse = (message: string) => {
@@ -360,13 +369,13 @@ export function MapEditor() {
       const snap = snapped.value;
       // Moving the click onto the middle of the road can take it just outside the allowed area.
       if (!allowed(snap.point)) {
-        if (detour) return refuse(detourReachProblem(draft, [snap.point]) ?? "That road is too far from the pin.");
         setDrawing((d) => d && { ...d, busy: false });
         return rejectOutside(snap.point, haversine(snap.point, draft), "The nearest road");
       }
       const last = current.points[current.points.length - 1];
       if (!last) {
         setDrawing((d) => d && { ...d, busy: false, points: [snap.point], path: [snap.point], firstRoad: snap.road });
+        cover([snap.point]);
         return;
       }
       // A second click on the same spot adds nothing.
@@ -379,26 +388,24 @@ export function MapEditor() {
       if (!traced.ok) return refuse(traced.message);
       const piece = traced.value;
       const total = drawnLength(current) + piece.lengthM;
+      // The road between the two points may bend out of the zone even when both ends are inside.
+      const far = drawnReach({ lat: draft.lat, lng: draft.lng }, piece.path);
+      if (far > limitM) {
+        setDrawing((d) => d && { ...d, busy: false });
+        return rejectOutside(at, far, "The road between those points");
+      }
       if (detour) {
         const problem =
-          detourReachProblem(draft, piece.path) ??
           detourLengthProblem(total) ??
           // The whole detour so far, so two short bits on a closed road add up.
           (usesClosedRoad([...current.path, ...piece.path], draft.segments)
             ? "That way uses a road this roadblock fully closes. Click on another road, so the detour goes round the closure."
             : null);
         if (problem) return refuse(problem);
-      } else {
-        // The road between the two points may bend out of the zone even when both ends are inside.
-        const reach = segmentReach(draft, [piece]);
-        if (reach > draft.radiusM + ZONE_TOLERANCE_M) {
-          setDrawing((d) => d && { ...d, busy: false });
-          return rejectOutside(at, reach, "The road between those points");
-        }
-        if (total > MAX_SEGMENT_M) {
-          return refuse(`One segment can cover at most ${formatDistance(MAX_SEGMENT_M)}. Finish this one and draw another.`);
-        }
+      } else if (total > MAX_SEGMENT_M) {
+        return refuse(`One segment can cover at most ${formatDistance(MAX_SEGMENT_M)}. Finish this one and draw another.`);
       }
+      cover(piece.path);
       setDrawing((d) => {
         if (!d) return d;
         const points = [...d.points, piece.end];
@@ -470,7 +477,7 @@ export function MapEditor() {
 
   /** Every change to the open roadblock's closure goes through here, so its type stays consistent (see syncClosure). */
   function changeDraft(fn: (d: Roadblock) => Roadblock) {
-    setDraft((d) => d && syncClosure(d, fn(d)));
+    setDraft((d) => d && fitRadius(syncClosure(d, fn(d))));
   }
 
   function updateSegments(fn: (segs: ClosureSegment[]) => ClosureSegment[]) {
@@ -489,7 +496,7 @@ export function MapEditor() {
       ? "Finding the road between your points…"
       : drawing.kind === "detour"
         ? drawing.points.length === 0
-          ? "Click the road where drivers leave the closed road"
+          ? `Click a road inside the blue circle (${formatDistance(draft?.radiusM ?? 0)}) where drivers leave the closed road`
           : drawing.points.length === 1
             ? "Click further along the way round. At a corner or turn, click the corner too"
             : `${detourLabel(detourRoadNames(drawnRoads(drawing)))} · Enter or click the last point to finish`
@@ -736,6 +743,7 @@ export function MapEditor() {
               takingDown={takingDown}
               archived={openPast}
               drawingKind={drawing?.kind ?? null}
+              minRadius={smallestRadius(draft, drawing?.path)}
               onCancel={closeInspector}
               onLocate={(rb) => flyTo(rb)}
               onDraw={(kind) => (drawing?.kind === kind ? setDrawing(null) : startDraw(kind))}
@@ -747,7 +755,8 @@ export function MapEditor() {
                 toast("Detour deleted", { description: "Save the roadblock to add this to the receipt." });
               }}
               onModesChange={(modes) => setDraft((d) => d && blockTraffic(d, modes))}
-              onRadiusChange={(radiusM) => setDraft((d) => d && { ...d, radiusM })}
+              // Never smaller than what is drawn, also while a line is still being drawn.
+              onRadiusChange={(radiusM) => setDraft((d) => d && fitRadius({ ...d, radiusM }, drawing?.path))}
               onPatch={(patch) => changeDraft((d) => ({ ...d, ...patch }))}
               onToggleSegmentKind={(id) => {
                 const seg = draft.segments?.find((s) => s.id === id);

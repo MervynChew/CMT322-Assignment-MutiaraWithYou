@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { isRealAccount, syncViewerUser } from "@/lib/auth/viewer";
+import { fitRadius } from "@/lib/blocked-zone";
 import { ADMIN_USER_ID, CURRENT_USER_ID, SAMPLE_USERS } from "@/lib/mock-data";
 import type {
   ActivityItem,
@@ -212,8 +213,11 @@ export const useStore = create<Store>()(
           ),
         })),
 
-      queueChange: (change) =>
+      queueChange: (asked) =>
         set((s) => {
+          // Everything on the receipt has a circle that covers its drawn lines, also an older roadblock
+          // that is restored without opening it. A removed one stays exactly as it was.
+          const change: NewChange = asked.kind === "remove" ? asked : { ...asked, roadblock: fitRadius(asked.roadblock) };
           const at = new Date().toISOString();
           const id = change.roadblock.id;
           const existing = s.pendingChanges.find((c) => c.roadblock.id === id);

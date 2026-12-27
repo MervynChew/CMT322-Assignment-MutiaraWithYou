@@ -62,6 +62,8 @@ export type MapFocus =
       padBottomRight?: [number, number];
       /** Don't zoom in further than this (a short line would otherwise fill the screen). */
       maxZoom?: number;
+      /** Never zoom out: a map that is already closer stays that close, and only shows the first point. */
+      zoomInOnly?: boolean;
     };
 
 /** Animates the map whenever `focus.key` changes (and once each time the map is shown again). */
@@ -73,12 +75,14 @@ export function FocusController({ focus, padRight = 0 }: { focus: MapFocus | nul
       map.flyTo([focus.at.lat, focus.at.lng], focus.zoom ?? 16, { duration: 0.8 });
     } else if (focus.points.length) {
       const bounds = L.latLngBounds(focus.points.map((p) => [p.lat, p.lng] as [number, number]));
-      map.flyToBounds(bounds, {
-        paddingTopLeft: focus.padTopLeft ?? [40, 110],
-        paddingBottomRight: focus.padBottomRight ?? [padRight + 40, 40],
-        maxZoom: focus.maxZoom,
-        duration: 0.8,
-      });
+      const paddingTopLeft = L.point(focus.padTopLeft ?? [40, 110]);
+      const paddingBottomRight = L.point(focus.padBottomRight ?? [padRight + 40, 40]);
+      const fits = Math.min(map.getBoundsZoom(bounds, false, paddingTopLeft.add(paddingBottomRight)), focus.maxZoom ?? Infinity);
+      if (focus.zoomInOnly && map.getZoom() > fits) {
+        map.panInside([focus.points[0].lat, focus.points[0].lng], { paddingTopLeft, paddingBottomRight });
+        return;
+      }
+      map.flyToBounds(bounds, { paddingTopLeft, paddingBottomRight, maxZoom: focus.maxZoom, duration: 0.8 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the focus key changes
   }, [focus?.key]);

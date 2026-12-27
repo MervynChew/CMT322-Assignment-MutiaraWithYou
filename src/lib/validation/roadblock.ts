@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { isAreaId } from "@/lib/areas";
+import { RADIUS_MAX, RADIUS_MIN, zoneProblem } from "@/lib/blocked-zone";
 import { effectiveClosure } from "@/lib/closure-type";
 import { detourProblem } from "@/lib/detour";
-import { formatDistance, segmentReach } from "@/lib/geo";
+import { formatDistance } from "@/lib/geo";
 import { CONSTRUCTION_PHASES, SITE_IMAGES, TRAVEL_MODES } from "@/lib/mock-data";
 import { isRealDay, malaysiaDay } from "@/lib/time";
 import type { PendingChange, Roadblock } from "@/lib/types";
@@ -14,11 +15,6 @@ import { roadPointSchema } from "./road";
  * checks again. The limits match the database rules (migration create_roadblocks).
  */
 
-/** The blocked zone around a pin, in metres. */
-export const RADIUS_MIN = 50;
-export const RADIUS_MAX = 1000;
-/** A click moves onto the middle of the road, which can be a few metres past the circle; allow that much. */
-export const ZONE_TOLERANCE_M = 12;
 export const ROAD_MAX = 120;
 export const DESCRIPTION_MAX = 1000;
 export const DETOUR_NOTE_MAX = 500;
@@ -92,10 +88,9 @@ const roadblockSchema = z
     const problem =
       rb.endDay < rb.startDay
         ? "End date must not be before the start date."
-        : segmentReach(rb, rb.segments) > rb.radiusM + ZONE_TOLERANCE_M
-          ? "A drawn stretch goes outside the blocked zone. Make the radius bigger, or draw closer to the pin."
-          : // A detour must never send drivers onto a road this roadblock closes.
-            detourProblem(rb);
+        : // The circle covers every closed road and the detour,
+          // and a detour must never send drivers onto a road this roadblock closes.
+          (zoneProblem(rb) ?? detourProblem(rb));
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   })
   // Drawn stretches decide: any fully closed one makes it a full closure.

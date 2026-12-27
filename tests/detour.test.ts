@@ -2,15 +2,12 @@ import { describe, expect, test } from "bun:test";
 import {
   closedOverlapM,
   DETOUR_MAX_M,
-  DETOUR_REACH_M,
   detourChange,
   detourEnds,
   detourFocusPoints,
   detourLabel,
   detourLengthProblem,
   detourProblem,
-  detourReach,
-  detourReachProblem,
   detourRoadNames,
   showsDetour,
 } from "@/lib/detour";
@@ -123,19 +120,6 @@ describe("detourEnds: the start and end dots", () => {
 });
 
 describe("detour limits while the admin draws", () => {
-  test("detourReach is how far the detour gets from the pin, in metres", () => {
-    expect(detourReach(pin, [pin])).toBe(0);
-    expect(Math.round(detourReach(pin, [pin, { lat: 5.42, lng: 100.3 }]) / 100)).toBe(22); // about 2.2 km
-  });
-
-  test(`the detour must stay within ${DETOUR_REACH_M} m of the pin`, () => {
-    expect(detourReachProblem(pin, detour.path)).toBeNull();
-    const far = [...detour.path, { lat: 5.42, lng: 100.3 }]; // about 2.2 km north
-    expect(detourReachProblem(pin, far)).toBe(
-      "A detour must stay within 2.0 km of the roadblock pin. That point is 2.2 km away. Click closer to the pin.",
-    );
-  });
-
   test(`the whole detour can be at most ${DETOUR_MAX_M} m`, () => {
     expect(detourLengthProblem(6000)).toBeNull();
     expect(detourLengthProblem(8000)).toBeNull();
@@ -190,12 +174,6 @@ describe("detourProblem: may this roadblock be saved with its detour?", () => {
       "The detour uses a road this roadblock fully closes. Redraw the detour, or make that stretch a partial block.",
     );
     expect(detourProblem(roadblock({ segments: [partialStretch], detourRoute: onClosedRoad }))).toBeNull();
-  });
-
-  test("a detour more than 2 km from the pin is refused (for example after the pin was moved)", () => {
-    expect(detourProblem(roadblock({ lat: 5.43, detourRoute: detour }))).toBe(
-      "The detour goes more than 2.0 km from the pin. Move the pin back, or redraw the detour.",
-    );
   });
 });
 

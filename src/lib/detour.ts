@@ -5,13 +5,12 @@ import type { ClosureSegment, DetourRoute, LatLng, Roadblock } from "./types";
  * Rules for the detour: the way round a roadblock. The admin draws it by clicking along real
  * roads (every click must be on a road), and the line joins the clicks in order.
  * The admin tool, the audit receipt and the public map all use these rules, so they agree.
+ * How far the detour may go from the pin is in blocked-zone.ts: it stays inside the blocked zone.
  */
 
 /** The parts of a drawn stretch these rules look at. */
 type ClosedLine = Pick<ClosureSegment, "kind" | "path">;
 
-/** Every part of a detour stays this close to the roadblock pin (the blocked zone is at most 1 km). */
-export const DETOUR_REACH_M = 2000;
 /** The whole detour can be at most this long. */
 export const DETOUR_MAX_M = 8000;
 
@@ -60,20 +59,6 @@ export function detourEnds(route: DetourRoute) {
   };
 }
 
-/** How far the detour gets from the pin, in metres. */
-export function detourReach(pin: LatLng, path: LatLng[]): number {
-  let far = 0;
-  for (const p of path) far = Math.max(far, haversine(pin, p));
-  return far;
-}
-
-/** While drawing: refuses a click too far from the pin. */
-export function detourReachProblem(pin: LatLng, path: LatLng[]): string | null {
-  const far = detourReach(pin, path);
-  if (far <= DETOUR_REACH_M) return null;
-  return `A detour must stay within ${formatDistance(DETOUR_REACH_M)} of the roadblock pin. That point is ${formatDistance(far)} away. Click closer to the pin.`;
-}
-
 /** While drawing: refuses a click that makes the whole detour too long. */
 export function detourLengthProblem(totalM: number): string | null {
   if (totalM <= DETOUR_MAX_M) return null;
@@ -109,14 +94,11 @@ export function usesClosedRoad(path: LatLng[], segments: ClosedLine[] | undefine
 }
 
 /** Before saving: a reason the roadblock's detour can't be kept, or null when it is fine. */
-export function detourProblem(rb: LatLng & { segments?: ClosedLine[]; detourRoute?: { path: LatLng[] } | null }): string | null {
+export function detourProblem(rb: { segments?: ClosedLine[]; detourRoute?: { path: LatLng[] } | null }): string | null {
   const route = rb.detourRoute;
   if (!route) return null;
   if (usesClosedRoad(route.path, rb.segments)) {
     return "The detour uses a road this roadblock fully closes. Redraw the detour, or make that stretch a partial block.";
-  }
-  if (detourReach(rb, route.path) > DETOUR_REACH_M) {
-    return `The detour goes more than ${formatDistance(DETOUR_REACH_M)} from the pin. Move the pin back, or redraw the detour.`;
   }
   return null;
 }

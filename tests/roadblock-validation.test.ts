@@ -90,7 +90,8 @@ describe("the admin's form refuses", () => {
     ["a drawn stretch outside the blocked zone", { segments: [{ ...segment, path: [line[0], { lat: 5.35, lng: 100.3012 }] }] }, "blocked zone"],
     ["a stretch with one point", { segments: [{ ...segment, path: [line[0]] }] }, "at least two points"],
     ["a detour on a road it fully closes", { dailyWindow: undefined, segments: [segment], detourRoute: { path: line, roads: [], lengthM: 115 } }, "fully closes"],
-    ["a detour that goes too far", { detourRoute: { path: [line[0], { lat: 5.38, lng: 100.3012 }], roads: [], lengthM: 4000 } }, "2.0 km"],
+    ["a detour outside the blocked zone", { detourRoute: { path: [line[0], { lat: 5.348, lng: 100.3012 }], roads: [], lengthM: 445 } }, "outside the blocked zone (300 m)"],
+    ["a detour too far for any blocked zone", { radiusM: 1000, detourRoute: { path: [line[0], { lat: 5.36, lng: 100.3012 }], roads: [], lengthM: 1780 } }, "at most 1.0 km"],
   ])("%s", (_label, patch, text) => {
     expect(roadblockProblem({ ...good, ...patch })).toContain(text);
     // The server says the same, and which roadblock it is about.
