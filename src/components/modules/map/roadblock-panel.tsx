@@ -9,7 +9,8 @@ import { SiteImage } from "@/components/shared/site-image";
 import { ClosureBadge, StatusBadge } from "@/components/shared/status-badges";
 import { PhaseStepper } from "@/components/shared/phase-stepper";
 import { ClosureCountdown } from "@/components/shared/countdown";
-import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
+import { AREAS } from "@/lib/mock-data";
+import { NOT_STARTED, phaseOf, ROADBLOCK_PHASES } from "@/lib/roadblock-phases";
 import { formatDistance } from "@/lib/geo";
 import { detourLabel, showsDetour } from "@/lib/detour";
 import { cn } from "@/lib/utils";
@@ -144,10 +145,10 @@ export function RoadblockPanel({
             <h3 className="mb-2 flex items-center justify-between gap-2 text-sm font-semibold">
               Construction progress
               <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">
-                Phase {roadblock.phaseIndex + 1} of {CONSTRUCTION_PHASES.length}
+                {phaseOf(roadblock) < 0 ? NOT_STARTED : `Phase ${phaseOf(roadblock) + 1} of ${ROADBLOCK_PHASES.length}`}
               </span>
             </h3>
-            <PhaseStepper current={roadblock.phaseIndex} />
+            <PhaseStepper current={phaseOf(roadblock)} />
           </section>
 
           <Separator />

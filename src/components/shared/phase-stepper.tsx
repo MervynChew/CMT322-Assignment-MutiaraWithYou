@@ -1,31 +1,50 @@
 import { Check } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { CONSTRUCTION_PHASES } from "@/lib/mock-data";
+import { NOT_STARTED, ROADBLOCK_PHASES } from "@/lib/roadblock-phases";
 
 type StepState = "done" | "active" | "upcoming";
 
-function stepStates(current: number): StepState[] {
-  const finished = current >= CONSTRUCTION_PHASES.length - 1;
-  return CONSTRUCTION_PHASES.map((_, i) => (i < current || finished ? "done" : i === current ? "active" : "upcoming"));
+function stepStates(steps: readonly string[], current: number): StepState[] {
+  const finished = current >= steps.length - 1;
+  return steps.map((_, i) => (i < current || finished ? "done" : i === current ? "active" : "upcoming"));
 }
 
-const STATE_LABEL: Record<StepState, string> = { done: "Completed", active: "In progress", upcoming: "Upcoming" };
+/** Not "In progress": that is the name of a roadblock phase. */
+const STATE_LABEL: Record<StepState, string> = { done: "Done", active: "Now", upcoming: "Upcoming" };
 
 /**
  * Construction progress.
  * - `compact`: a row of numbered dots; hover or focus a dot to see its phase.
  * - default: a vertical timeline with every phase named (labels never overlap).
+ *
+ * It shows a roadblock's phases, unless it gets another list in `steps` (the stages of a station).
+ * `current` is the place in that list; -1 means the work has not started, so every step is upcoming.
+ * `numbered` is how many steps have a number. A step after those is the end, and shows a tick instead.
  */
-export function PhaseStepper({ current, compact }: { current: number; compact?: boolean }) {
-  const states = stepStates(current);
-  const total = CONSTRUCTION_PHASES.length;
+export function PhaseStepper({
+  current,
+  compact,
+  steps = ROADBLOCK_PHASES,
+  word = "Phase",
+  numbered = steps.length,
+}: {
+  current: number;
+  compact?: boolean;
+  steps?: readonly string[];
+  word?: "Phase" | "Stage";
+  numbered?: number;
+}) {
+  const states = stepStates(steps, current);
+  const total = steps.length;
+  const place = current < 0 ? NOT_STARTED : `${current < numbered ? `${current + 1} of ${numbered}: ` : ""}${steps[current]}`;
 
   if (compact) {
     return (
-      <ol className="flex w-full items-center" aria-label={`Construction phase ${current + 1} of ${total}: ${CONSTRUCTION_PHASES[current]}`}>
-        {CONSTRUCTION_PHASES.map((phase, i) => {
+      <ol className="flex w-full items-center" aria-label={`Construction ${word.toLowerCase()} ${place}`}>
+        {steps.map((phase, i) => {
           const state = states[i];
+          const isEnd = i >= numbered;
           return (
             <li key={phase} className="relative flex flex-1 justify-center">
               {i > 0 && (
@@ -38,7 +57,7 @@ export function PhaseStepper({ current, compact }: { current: number; compact?: 
                 <TooltipTrigger asChild>
                   <span
                     tabIndex={0}
-                    aria-label={`Phase ${i + 1}: ${phase} (${STATE_LABEL[state]})`}
+                    aria-label={isEnd ? `Last step: ${phase}` : `${word} ${i + 1}: ${phase} (${STATE_LABEL[state]})`}
                     className={cn(
                       "relative z-10 flex size-7 cursor-help items-center justify-center rounded-full border-2 text-[11px] font-bold transition-all duration-200 outline-none",
                       "hover:scale-115 hover:shadow-md focus-visible:scale-115 focus-visible:ring-4 focus-visible:ring-blue-200",
@@ -47,12 +66,12 @@ export function PhaseStepper({ current, compact }: { current: number; compact?: 
                       state === "upcoming" && "border-slate-200 bg-white text-slate-400 hover:border-slate-300 hover:text-slate-600",
                     )}
                   >
-                    {state === "done" ? <Check className="size-3.5" /> : i + 1}
+                    {state === "done" || isEnd ? <Check className="size-3.5" /> : i + 1}
                   </span>
                 </TooltipTrigger>
                 <TooltipContent side="top" className="text-center">
                   <span className="block text-xs tracking-wider uppercase opacity-70">
-                    Phase {i + 1} of {total} · {STATE_LABEL[state]}
+                    {isEnd ? "Last step" : `${word} ${i + 1} of ${numbered} · ${STATE_LABEL[state]}`}
                   </span>
                   <span className="font-semibold">{phase}</span>
                 </TooltipContent>
@@ -66,7 +85,7 @@ export function PhaseStepper({ current, compact }: { current: number; compact?: 
 
   return (
     <ol className="space-y-0">
-      {CONSTRUCTION_PHASES.map((phase, i) => {
+      {steps.map((phase, i) => {
         const state = states[i];
         const last = i === total - 1;
         return (

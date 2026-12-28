@@ -100,11 +100,17 @@ export function stopIcon(label: string, kind: "origin" | "via" | "destination") 
   });
 }
 
-export const stationIcon = L.divIcon({
+const STATION_DOT = `<div style="width:20px;height:20px;border-radius:999px;background:white;border:3px solid #1e40af;color:#1e40af;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(30,64,175,.35)">${TRAIN_SVG}</div>`;
+
+/** A station you only point at (the admin map). */
+export const stationIcon = L.divIcon({ className: "mu-pin", iconSize: [20, 20], iconAnchor: [10, 10], html: STATION_DOT });
+
+/** The same dot with an empty edge around it: big enough for a finger, on the map where a tap opens it. */
+export const stationButtonIcon = L.divIcon({
   className: "mu-pin",
-  iconSize: [20, 20],
-  iconAnchor: [10, 10],
-  html: `<div style="width:20px;height:20px;border-radius:999px;background:white;border:3px solid #1e40af;color:#1e40af;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(30,64,175,.35)">${TRAIN_SVG}</div>`,
+  iconSize: [32, 32],
+  iconAnchor: [16, 16],
+  html: `<div style="padding:6px">${STATION_DOT}</div>`,
 });
 
 export const youAreHereIcon = L.divIcon({

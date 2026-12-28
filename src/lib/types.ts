@@ -43,22 +43,42 @@ export type TravelMode = "car" | "motorcycle" | "pedestrian";
 export type Station = LatLng & {
   code: string;
   name: string;
-  /** Index into CONSTRUCTION_PHASES. */
-  phaseIndex: number;
-  /** Overall construction progress, 0–100. */
-  progress: number;
-  /** Target opening, e.g. "Q3 2030". */
-  opening: string;
-  note: string;
   /** Landmarks and transport links within walking distance. */
-  nearby?: string[];
-  /** Interim station used until the permanent one is built. */
-  provisional?: boolean;
+  nearby: string[];
   /** Where the two routes meet. */
-  interchange?: boolean;
+  interchange: boolean;
   /** A train depot sits beside this station. */
-  depot?: boolean;
+  depot: boolean;
+  /** In the plan, but not final yet. */
+  provisional: boolean;
+  /** No opening date has been published for it. */
+  openingUnknown: boolean;
+  /** Its construction stage. Missing while no admin has entered one. */
+  update?: StationUpdate;
 };
+
+/** The stage one station is in, as an admin entered it. */
+export type StationUpdate = {
+  /** Index into STATION_STAGES (src/lib/stations.ts). */
+  stage: number;
+  /** When it was last changed. */
+  updatedAt: string;
+};
+
+/** The piece of line from one station to the next, with its curves. */
+export type StationLink = {
+  from: string;
+  to: string;
+  /** main: KOMTAR to PSR-A. sea: Penang Sentral to Macallum. */
+  route: "main" | "sea";
+  path: LatLng[];
+};
+
+/** The whole LRT line: the stations, and the pieces of line in travel order. */
+export type LrtNetwork = { stations: Station[]; links: StationLink[] };
+
+/** The LRT line as the server read it: ready, or the database could not be reached. */
+export type StationFeed = ({ status: "ok" } & LrtNetwork) | { status: "failed" };
 
 /**
  * A stretch of road drawn by an admin. Paths are snapped to the road network,
@@ -103,7 +123,7 @@ export type Roadblock = LatLng & {
   startDate: string; // ISO
   endDate: string; // ISO
   dailyWindow?: DailyWindow;
-  phaseIndex: number; // index into CONSTRUCTION_PHASES
+  phaseIndex: number; // place in ROADBLOCK_PHASES
   /** Closed stretches drawn on the map (one roadblock can span several roads). */
   segments?: ClosureSegment[];
   description: string;

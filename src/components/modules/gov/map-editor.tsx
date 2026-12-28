@@ -38,7 +38,7 @@ import {
   usesClosedRoad,
 } from "@/lib/detour";
 import { blockTraffic, effectiveModes } from "@/lib/blocked-traffic";
-import type { ArchivedRoadblock, ClosureSegment, DetourRoute, LatLng, PendingChange, Roadblock } from "@/lib/types";
+import type { ArchivedRoadblock, ClosureSegment, DetourRoute, LatLng, PendingChange, Roadblock, StationFeed } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { applyPending, newRoadblockId, newSegmentId, takesDown, useStore } from "@/store/useStore";
@@ -49,7 +49,7 @@ import { AnnouncementQueue } from "./announcement-queue";
 import { PastRoadblocks } from "./past-roadblocks";
 import { blankRoadblock, CLOSURE_PRESETS, type ClosurePreset } from "./closure-presets";
 import { RoadblockInspector } from "./roadblock-inspector";
-import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
+import { LrtNotice, RoadblocksNotice } from "@/components/shared/roadblocks-notice";
 
 const EditorMap = dynamic(() => import("./editor-map"), {
   ssr: false,
@@ -93,7 +93,13 @@ const DRAW_LOOK: Record<DrawKind, { swatch: string; icon: typeof Spline }> = {
   detour: { swatch: "bg-emerald-600", icon: Signpost },
 };
 
-export function MapEditor() {
+/** Takes the room of the canvas while the server reads the LRT line. */
+export function MapEditorSkeleton() {
+  return <Skeleton className="h-[620px] rounded-3xl lg:h-[calc(100vh-8rem)]" />;
+}
+
+/** `stationFeed` is the LRT line, read on the server (src/app/admin/post/page.tsx). */
+export function MapEditor({ stationFeed }: { stationFeed: StationFeed }) {
   const roadblocks = useStore((s) => s.roadblocks);
   const archive = useStore((s) => s.archive);
   const pending = useStore((s) => s.pendingChanges);
@@ -553,6 +559,7 @@ export function MapEditor() {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
       <RoadblocksNotice className="lg:col-span-2" />
+      <LrtNotice feed={stationFeed} className="lg:col-span-2" />
       {/* ---------- Canvas ---------- */}
       <div
         className={cn(
@@ -563,6 +570,7 @@ export function MapEditor() {
         )}
       >
         <EditorMap
+          lrt={stationFeed.status === "ok" ? stationFeed : null}
           roadblocks={canvasPins}
           pending={pending}
           archived={archive}

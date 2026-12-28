@@ -10,7 +10,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
-import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
+import { AREAS } from "@/lib/mock-data";
+import { FINISHED_PHASE, NOT_STARTED, phaseOf, ROADBLOCK_PHASES } from "@/lib/roadblock-phases";
 import { RADIUS_MAX, RADIUS_MIN, zoneProblem } from "@/lib/blocked-zone";
 import { formatDistance } from "@/lib/geo";
 import { detourLabel, detourProblem } from "@/lib/detour";
@@ -24,9 +25,6 @@ import { effectiveModes } from "@/lib/blocked-traffic";
 import { currentStatus } from "@/lib/data/roadblock-feed";
 import { CLOSURE_PRESETS, type ClosurePreset } from "./closure-presets";
 import type { DrawKind } from "./editor-map";
-
-/** "Completed", the last construction phase. */
-const LAST_PHASE = CONSTRUCTION_PHASES.length - 1;
 
 /**
  * Fields shown on the map (the pin's colour and badge, its blocked zone and
@@ -120,8 +118,8 @@ export function RoadblockInspector({
   /** The phase decides whether the works are completed, so the pin's colour follows it. */
   function choosePhase(i: number) {
     set("phaseIndex", i);
-    if (i === LAST_PHASE && form.status !== "completed") onPatch({ status: "completed" });
-    else if (i !== LAST_PHASE && form.status === "completed") {
+    if (i === FINISHED_PHASE && form.status !== "completed") onPatch({ status: "completed" });
+    else if (i !== FINISHED_PHASE && form.status === "completed") {
       onPatch({ status: currentStatus({ ...form, status: "active" }, Date.now()).status });
     }
   }
@@ -151,7 +149,7 @@ export function RoadblockInspector({
       patch.segments = segments.map((s) => ({ ...s, kind: next.closure }));
     }
     // Picking a closure type reopens completed works, so they go back to the last working phase.
-    if (form.phaseIndex === LAST_PHASE) set("phaseIndex", LAST_PHASE - 1);
+    if (form.phaseIndex === FINISHED_PHASE) set("phaseIndex", FINISHED_PHASE - 1);
     onPatch(patch);
   }
 
@@ -174,11 +172,13 @@ export function RoadblockInspector({
 
   function markDone() {
     const rb = validated();
-    if (rb) onMarkDone({ ...rb, status: "completed", phaseIndex: LAST_PHASE });
+    if (rb) onMarkDone({ ...rb, status: "completed", phaseIndex: FINISHED_PHASE });
   }
 
-  /** Only when the construction phase is "Completed" can the roadblock come off the public map. */
-  const canMarkDone = !isNew && !takingDown && !archived && form.phaseIndex === LAST_PHASE;
+  /** The start date is still to come, so there is no phase to pick yet. */
+  const notStarted = phaseOf(form) < 0;
+  /** Only when the phase is "Finished" can the admin mark the roadblock as done. */
+  const canMarkDone = !isNew && !takingDown && !archived && !notStarted && form.phaseIndex === FINISHED_PHASE;
 
   const sel = "h-9 w-full rounded-xl data-[size=default]:h-9";
 
@@ -466,18 +466,18 @@ export function RoadblockInspector({
           </div>
 
           <div className="grid gap-1.5">
-            <Label className="text-xs text-slate-500">Construction phase</Label>
-            <Select value={String(form.phaseIndex)} onValueChange={(v) => choosePhase(Number(v))}>
-              <SelectTrigger className={sel}><SelectValue /></SelectTrigger>
+            <Label htmlFor="ins-phase" className="text-xs text-slate-500">Construction phase</Label>
+            <Select value={notStarted ? "" : String(form.phaseIndex)} onValueChange={(v) => choosePhase(Number(v))} disabled={notStarted}>
+              <SelectTrigger id="ins-phase" className={sel}><SelectValue placeholder={NOT_STARTED} /></SelectTrigger>
               <SelectContent position="popper" className="z-[1300]">
-                {CONSTRUCTION_PHASES.map((p, i) => <SelectItem key={p} value={String(i)}>{i + 1}. {p}</SelectItem>)}
+                {ROADBLOCK_PHASES.map((p, i) => <SelectItem key={p} value={String(i)}>{i + 1}. {p}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
 
           <div className="grid gap-1.5">
             <Label htmlFor="ins-desc" className="text-xs text-slate-500">Description</Label>
-            <Textarea id="ins-desc" rows={2} maxLength={DESCRIPTION_MAX} value={form.description} onChange={(e) => set("description", e.target.value)} className="rounded-xl" />
+            <Textarea id="ins-desc" rows={2} maxLength={DESCRIPTION_MAX} placeholder="Why is the road closed? For example: bored pile works" value={form.description} onChange={(e) => set("description", e.target.value)} className="rounded-xl" />
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
@@ -490,7 +490,7 @@ export function RoadblockInspector({
               <p className="flex items-start gap-2 px-0.5 text-xs leading-snug text-teal-950">
                 <CircleCheck aria-hidden className="mt-px size-3.5 shrink-0 text-teal-600" />
                 <span>
-                  <b className="font-semibold">Construction completed.</b> Mark it as done to take it off the public map.
+                  <b className="font-semibold">The work is finished.</b> Mark it as done to take it off the public map.
                 </span>
               </p>
               <Button size="sm" className="mt-2 h-9 w-full rounded-full bg-teal-600 hover:bg-teal-700" onClick={markDone}>

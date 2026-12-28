@@ -72,6 +72,11 @@ describe("a good roadblock", () => {
     expect(Object.keys(details(parsed))).not.toContain("created_by");
     expect(Object.keys(details(parsed))).not.toContain("archive_reason");
   });
+
+  test("a closure that begins later is saved with the first phase, so it opens as just started", () => {
+    expect(details(send({ ...good, status: "scheduled", phaseIndex: 3 })).phaseIndex).toBe(0);
+    expect(details(send({ ...good, status: "active", phaseIndex: 3 })).phaseIndex).toBe(3);
+  });
 });
 
 describe("the admin's form refuses", () => {
@@ -85,6 +90,7 @@ describe("the admin's form refuses", () => {
     ["a year typed wrong", { startDate: "0202-01-05T00:00:00.000Z" }, "real start date"],
     ["the same closing and reopening time", { dailyWindow: { start: "08:00", end: "08:00" } }, "daily hours"],
     ["a blocked zone that is too big", { radiusM: 5000 }, "1.0 km"],
+    ["no reason for the closure", { description: " \n " }, "why the road is closed"],
     ["a very long description", { description: "a".repeat(1001) }, "1,000 characters"],
     ["a very long detour note", { detour: "a".repeat(501) }, "500 characters"],
     ["a drawn stretch outside the blocked zone", { segments: [{ ...segment, path: [line[0], { lat: 5.35, lng: 100.3012 }] }] }, "blocked zone"],
@@ -104,7 +110,7 @@ describe("the server refuses input our form would never send", () => {
     ["an unknown kind of closure", { closure: "blocked" }],
     ["an unknown status", { status: "hidden" }],
     ["unknown traffic", { modes: ["car", "tank"] }],
-    ["a phase that does not exist", { phaseIndex: 7 }],
+    ["a phase that does not exist", { phaseIndex: 5 }],
     ["a photo that does not exist", { photo: SITE_IMAGES.length }],
     ["a link instead of a photo number", { photo: "https://example.com/x.jpg" }],
     ["text instead of a place", { lat: "5.344" }],
@@ -141,7 +147,7 @@ describe("one bad roadblock stops the whole post", () => {
 describe("changing a roadblock that is already saved", () => {
   const id = "5f0c2b1e-9a77-4d3e-8c1a-2b6f0e4d9a10";
   const saved: Roadblock = { ...good, id };
-  const done: Roadblock = { ...saved, status: "completed", phaseIndex: 6 };
+  const done: Roadblock = { ...saved, status: "completed", phaseIndex: 4 };
   const queued = {
     edit: { id: "chg-1", kind: "edit", at: "", roadblock: saved, before: saved },
     done: { id: "chg-2", kind: "done", at: "", roadblock: done, before: saved },
@@ -174,7 +180,7 @@ describe("changing a roadblock that is already saved", () => {
   });
 
   test("only finished works can be marked as done", () => {
-    expect(message(post({ ...queued.done, roadblock: saved }))).toContain("Completed");
+    expect(message(post({ ...queued.done, roadblock: saved }))).toContain("Finished");
   });
 
   test.each<[string, object]>([

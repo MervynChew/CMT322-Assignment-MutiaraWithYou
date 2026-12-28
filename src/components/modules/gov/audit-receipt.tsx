@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { publishPost } from "@/lib/actions/announcements";
 import { cn } from "@/lib/utils";
 import { areaText } from "@/lib/areas";
-import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
+import { AREAS } from "@/lib/mock-data";
+import { FINISHED_PHASE, phaseText } from "@/lib/roadblock-phases";
 import { formatDistance } from "@/lib/geo";
 import { detourChange } from "@/lib/detour";
 import { formatPeriod, formatShortDate, formatWindow, malaysiaDay } from "@/lib/time";
@@ -43,7 +44,8 @@ function diff(before: Roadblock, after: Roadblock): string[] {
   if (blocks(before) !== blocks(after)) out.push(`Blocks → ${modesLabel(effectiveModes(after))}`);
   if (before.radiusM !== after.radiusM) out.push(`Blocked zone → ${formatDistance(after.radiusM)}`);
   if (before.status !== after.status) out.push(`Status → ${after.status}`);
-  if (before.phaseIndex !== after.phaseIndex) out.push(`Phase → ${CONSTRUCTION_PHASES[after.phaseIndex]}`);
+  // A closure that begins later has no phase yet; "Status → scheduled" already says that.
+  if (after.status !== "scheduled" && before.phaseIndex !== after.phaseIndex) out.push(`Phase → ${phaseText(after)}`);
   if (before.startDate !== after.startDate || before.endDate !== after.endDate)
     out.push(`Period → ${formatShortDate(after.startDate)} – ${formatShortDate(after.endDate)}`);
   if (JSON.stringify(before.dailyWindow) !== JSON.stringify(after.dailyWindow)) out.push(`Hours → ${formatWindow(after.dailyWindow)}`);
@@ -468,7 +470,7 @@ function ConfirmTakeDown({
               <ul className="mt-2 space-y-2">
                 {items.map((c) => {
                   const rb = c.roadblock;
-                  const looksDone = kind === "remove" && rb.phaseIndex === CONSTRUCTION_PHASES.length - 1;
+                  const looksDone = kind === "remove" && rb.phaseIndex === FINISHED_PHASE;
                   return (
                     <li key={c.id} className="relative overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
                       <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", k.bar)} />
@@ -480,7 +482,7 @@ function ConfirmTakeDown({
                           </p>
                           {looksDone && (
                             <p className="mt-1 text-xs leading-snug text-amber-700">
-                              Works are completed. If the road has reopened, Mark as done fits better than Remove.
+                              The work is finished. If the road has reopened, Mark as done fits better than Remove.
                             </p>
                           )}
                         </div>

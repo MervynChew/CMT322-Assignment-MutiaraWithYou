@@ -1,16 +1,38 @@
 "use client";
 
 // Client-only Leaflet layers shared by the public map and the admin editor.
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { Marker, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
-import { LRT_LINES, LRT_STATIONS } from "@/lib/mock-data";
-import type { LatLng } from "@/lib/types";
-import { stationIcon } from "./pins";
+import type { ScreenBox } from "@/lib/screen-box";
+import { linePaths } from "@/lib/stations";
+import type { LatLng, LrtNetwork, Station } from "@/lib/types";
+import { stationButtonIcon, stationIcon } from "./pins";
+import { StationPopup } from "./station-popup";
+
+/** For a map where a click on a station opens its details. */
+export type StationDetailsOptions = {
+  /** The part of the screen that nothing covers. The details box is kept inside it. */
+  freeArea: () => ScreenBox;
+  onOpen: () => void;
+};
 
 export const PENANG_CENTER: [number, number] = [5.355, 100.305];
 
-export function BaseLayers({ showStations = true, showLine = true }: { showStations?: boolean; showLine?: boolean }) {
+export function BaseLayers({
+  lrt,
+  showStations = true,
+  showLine = true,
+  stationDetails,
+}: {
+  /** The LRT line from the database, or null when it could not be read. */
+  lrt: LrtNetwork | null;
+  showStations?: boolean;
+  showLine?: boolean;
+  /** Left out on the admin map: there a station only shows its name. */
+  stationDetails?: StationDetailsOptions;
+}) {
+  const lines = useMemo(() => (lrt ? linePaths(lrt) : []), [lrt]);
   return (
     <>
       <TileLayer
@@ -18,29 +40,53 @@ export function BaseLayers({ showStations = true, showLine = true }: { showStati
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         maxZoom={19}
       />
-      {/* Mutiara LRT: both routes, meeting at Macallum */}
-      {showLine &&
-        LRT_LINES.map((line, i) => (
-          <LrtLine key={i} positions={line} />
-        ))}
-      {showStations &&
-        LRT_STATIONS.map((s) => (
-          <Marker key={s.code} position={[s.lat, s.lng]} icon={stationIcon} zIndexOffset={-500}>
-            <Tooltip direction="top" offset={[0, -10]}>
-              <span className="font-semibold">
-                {s.code} {s.name}
-              </span>{" "}
-              · LRT station
-              {s.interchange && " · Interchange"}
-              {s.provisional && " · Provisional"}
-            </Tooltip>
-          </Marker>
-        ))}
+      {/* Mutiara LRT: the main line and the sea link, meeting at Macallum */}
+      {showLine && lines.map((line, i) => <LrtLine key={i} positions={line} />)}
+      {showStations && lrt?.stations.map((s) => <StationPin key={s.code} station={s} details={stationDetails} />)}
     </>
   );
 }
 
-function LrtLine({ positions }: { positions: [number, number][] }) {
+function StationPin({ station: s, details }: { station: Station; details?: StationDetailsOptions }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<L.Marker>(null);
+
+  // The pin is a button without text, so give it a name for screen readers.
+  useEffect(() => {
+    ref.current?.getElement()?.setAttribute("aria-label", `${s.code} ${s.name}, LRT station`);
+  }, [s.code, s.name]);
+
+  return (
+    <Marker
+      ref={ref}
+      position={[s.lat, s.lng]}
+      icon={details ? stationButtonIcon : stationIcon}
+      zIndexOffset={-500}
+      eventHandlers={{
+        popupopen: () => {
+          setOpen(true);
+          details?.onOpen();
+        },
+        popupclose: () => setOpen(false),
+      }}
+    >
+      {/* The name on hover, but not together with the box, which starts with the name */}
+      {!open && (
+        <Tooltip direction="top" offset={[0, -10]}>
+          <span className="font-semibold">
+            {s.code} {s.name}
+          </span>{" "}
+          · LRT station
+          {s.interchange && " · Interchange"}
+          {s.provisional && " · Provisional"}
+        </Tooltip>
+      )}
+      {details && <StationPopup station={s} open={open} freeArea={details.freeArea} />}
+    </Marker>
+  );
+}
+
+function LrtLine({ positions }: { positions: LatLng[] }) {
   return (
     <>
       <Polyline positions={positions} interactive={false} pathOptions={{ color: "#ffffff", weight: 9, opacity: 0.9 }} />
@@ -71,6 +117,8 @@ export function FocusController({ focus, padRight = 0 }: { focus: MapFocus | nul
   const map = useMap();
   useEffect(() => {
     if (!focus) return;
+    // The map leaves for another place, so a station's box would be left behind.
+    map.closePopup();
     if (focus.kind === "point") {
       map.flyTo([focus.at.lat, focus.at.lng], focus.zoom ?? 16, { duration: 0.8 });
     } else if (focus.points.length) {

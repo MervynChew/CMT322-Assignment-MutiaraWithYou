@@ -326,6 +326,13 @@ html body[data-scroll-locked] {
 .leaflet-control-zoom { border: none !important; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12) !important; border-radius: 14px !important; overflow: hidden; }
 .leaflet-control-zoom a { width: 36px !important; height: 36px !important; line-height: 36px !important; }
 
+/* The details box beside a station: our rounded white card instead of Leaflet's own look. */
+.mu-station-box .leaflet-popup-content-wrapper { padding: 0; border-radius: 1.25rem; box-shadow: 0 16px 40px -14px rgb(15 23 42 / 0.45), 0 0 0 1px rgb(15 23 42 / 0.06); }
+.mu-station-box .leaflet-popup-content { margin: 0; font-family: var(--font-geist-sans), sans-serif; }
+.mu-station-box .leaflet-popup-tip { box-shadow: 0 3px 10px rgb(15 23 42 / 0.2); }
+.leaflet-container .mu-station-box a.leaflet-popup-close-button { top: 8px; right: 8px; width: 32px; height: 32px; border-radius: 999px; font: 20px/30px var(--font-geist-sans), sans-serif; color: #64748b; }
+.leaflet-container .mu-station-box a.leaflet-popup-close-button:is(:hover, :focus-visible) { background: #f1f5f9; color: #0f172a; }
+
 /* Phones: keep map controls clear of the bottom tab bar. */
 @media (max-width: 767.98px) {
   .mu-map-full .leaflet-bottom { bottom: calc(4.75rem + env(safe-area-inset-bottom)); }

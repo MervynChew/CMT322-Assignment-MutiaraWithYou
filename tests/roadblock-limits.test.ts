@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_RADIUS_M } from "@/components/modules/gov/closure-presets";
 import { RADIUS_MAX, RADIUS_MIN } from "@/lib/blocked-zone";
-import { CONSTRUCTION_PHASES, SITE_IMAGES, TRAVEL_MODES } from "@/lib/mock-data";
+import { SITE_IMAGES, TRAVEL_MODES } from "@/lib/mock-data";
+import { ROADBLOCK_PHASES } from "@/lib/roadblock-phases";
 import { PENANG_BOX } from "@/lib/validation/road";
 import { DESCRIPTION_MAX, DETOUR_NOTE_MAX, MAX_DETOUR_ROADS, MAX_LINE_POINTS, ROAD_MAX } from "@/lib/validation/roadblock";
 
 // Some limits are written twice: in the app, for a friendly message, and in the database, as the last
 // lock. These tests read the migration file and fail if one of the two changes without the other.
 const sql = await Bun.file("supabase/migrations/20261227103034_create_roadblocks.sql").text();
+// The rules that changed later: five phases, and a description that may not be empty.
+const [phasesFile] = new Bun.Glob("*_roadblock_phases.sql").scanSync("supabase/migrations");
+const phasesSql = phasesFile ? await Bun.file(`supabase/migrations/${phasesFile}`).text() : "";
 
 describe("the app and the database use the same roadblock limits", () => {
   test("the box around Penang, longitude first", () => {
@@ -35,8 +39,12 @@ describe("the app and the database use the same roadblock limits", () => {
     expect(SITE_IMAGES.length - 1).toBeLessThanOrEqual(max);
   });
 
-  test("the construction phases", () => {
-    expect(sql).toContain(`phase_index between 0 and ${CONSTRUCTION_PHASES.length - 1}`);
+  test("the phases", () => {
+    expect(phasesSql).toContain(`phase_index between 0 and ${ROADBLOCK_PHASES.length - 1}`);
+  });
+
+  test("a description that is not empty", () => {
+    expect(phasesSql).toContain("check (description ~ '\\S')");
   });
 
   test("the kinds of traffic", () => {

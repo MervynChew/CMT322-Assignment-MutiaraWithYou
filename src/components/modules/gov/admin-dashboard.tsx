@@ -19,7 +19,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { AREAS, CONSTRUCTION_PHASES, REPORT_CATEGORIES, SUBSCRIBER_COUNTS } from "@/lib/mock-data";
+import { AREAS, REPORT_CATEGORIES, SUBSCRIBER_COUNTS } from "@/lib/mock-data";
+import { FINISHED_PHASE, phaseText } from "@/lib/roadblock-phases";
 import { closureClock, formatShortDate, isOverdue, relativeTime } from "@/lib/time";
 import { TickingCountdown } from "@/components/shared/countdown";
 import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
@@ -45,7 +46,8 @@ function greeting(now: number | null) {
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-export function AdminDashboard() {
+/** `stationProgress` is the station panel: the page reads its data on the server and passes it in. */
+export function AdminDashboard({ stationProgress }: { stationProgress: React.ReactNode }) {
   const now = useMinuteNow();
   const roadblocks = useStore((s) => s.roadblocks);
   const status = useStore((s) => s.roadblocksStatus);
@@ -109,9 +111,6 @@ export function AdminDashboard() {
     .sort((a, b) => b.reports - a.reports || b.active - a.active);
 
   const activePhases = live.filter((r) => r.status === "active").sort((a, b) => b.phaseIndex - a.phaseIndex);
-  const avgProgress = Math.round(
-    (activePhases.reduce((s, r) => s + r.phaseIndex, 0) / Math.max(1, activePhases.length) / (CONSTRUCTION_PHASES.length - 1)) * 100,
-  );
 
   return (
     <>
@@ -175,19 +174,19 @@ export function AdminDashboard() {
             <HBarList data={byCategory} />
           </Panel>
 
-          <Panel title="Construction progress" icon={Gauge} action={activePhases.length > 0 && <span className="text-xs text-slate-500">avg {avgProgress}%</span>}>
+          <Panel title="Roadblock progress" icon={Gauge}>
             {activePhases.length === 0 && <p className="py-6 text-center text-sm text-slate-500">{ready ? "No active closures." : waiting}</p>}
             <ul className="space-y-3">
               {activePhases.slice(0, 6).map((r) => {
-                const pct = Math.round((r.phaseIndex / (CONSTRUCTION_PHASES.length - 1)) * 100);
+                const pct = Math.round((r.phaseIndex / FINISHED_PHASE) * 100);
                 return (
                   <li key={r.id} className="text-xs">
                     <div className="mb-1 flex justify-between gap-2">
                       <span className="truncate font-medium text-slate-700">{r.road}</span>
-                      <span className="shrink-0 text-slate-500">{CONSTRUCTION_PHASES[r.phaseIndex]}</span>
+                      <span className="shrink-0 text-slate-500">{phaseText(r)}</span>
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-blue-50">
-                      <div className="h-full rounded-full" style={{ width: `${Math.max(pct, 4)}%`, background: rampBlue(r.phaseIndex / (CONSTRUCTION_PHASES.length - 1), 2) }} />
+                      <div className="h-full rounded-full" style={{ width: `${Math.max(pct, 4)}%`, background: rampBlue(r.phaseIndex / FINISHED_PHASE, 2) }} />
                     </div>
                   </li>
                 );
@@ -195,6 +194,8 @@ export function AdminDashboard() {
             </ul>
           </Panel>
         </div>
+
+        {stationProgress}
 
         <div className="grid gap-5 lg:grid-cols-3">
           <Panel title="Closed right now" icon={Radio} action={<span className="flex items-center gap-1 text-xs text-red-600"><span className="size-1.5 animate-pulse rounded-full bg-red-500" /> Live</span>}>

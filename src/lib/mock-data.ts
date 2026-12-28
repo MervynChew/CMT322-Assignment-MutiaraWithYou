@@ -1,15 +1,5 @@
-import type { LatLng, Place, ReportCategory, Station, TravelMode, User } from "./types";
+import type { LatLng, Place, ReportCategory, TravelMode, User } from "./types";
 import { AREAS } from "./areas";
-
-export const CONSTRUCTION_PHASES = [
-  "Site Survey",
-  "Utility Relocation",
-  "Piling Works",
-  "Pier Construction",
-  "Deck Launching",
-  "Road Reinstatement",
-  "Completed",
-] as const;
 
 /** Traffic a roadblock can affect, in display order. */
 export const TRAVEL_MODES: { value: TravelMode; label: string; short: string }[] = [
@@ -79,58 +69,6 @@ export const ROAD_ANCHORS: (LatLng & { name: string })[] = [
   { name: "Jalan Mayang Pasir", lat: 5.318, lng: 100.292 },
   { name: "Jalan Dato Ismail Hashim", lat: 5.31, lng: 100.296 },
 ];
-
-/**
- * Mutiara LRT stations, using the line's station codes and names. Positions are
- * approximate; progress, phases and opening dates are indicative.
- */
-export const LRT_STATIONS: Station[] = [
-  { code: "S31", name: "Penang Sentral", lat: 5.3936, lng: 100.3657, phaseIndex: 2, progress: 28, opening: "Q4 2030", note: "Bored piling for the elevated station beside the Penang Sentral transport hub.", nearby: ["KTM Butterworth", "Sultan Abdul Halim Ferry Terminal", "Rapid Penang bus terminal (local and interstate express buses)"] },
-  { code: "S30", name: "Jalan Bagan Luar", lat: 5.4045, lng: 100.364, phaseIndex: 1, progress: 12, opening: "Q2 2031", provisional: true, note: "Provisional station on the Butterworth side. Utilities are being moved along Jalan Bagan Luar." },
-  { code: "S19", name: "Macallum", lat: 5.4062, lng: 100.3378, phaseIndex: 2, progress: 24, opening: "Q4 2030", interchange: true, note: "Where the two routes meet. Station box excavation starts with the Gat Lebuh Macallum closure." },
-  { code: "S20", name: "KOMTAR", lat: 5.4146, lng: 100.3293, phaseIndex: 1, progress: 15, opening: "Q2 2031", note: "Underground utilities are being moved before the piers go in beside Jalan Magazine.", nearby: ["KOMTAR bus terminal", "Menara KOMTAR", "George Town UNESCO World Heritage Site"] },
-  { code: "S18", name: "Bandar Sri Pinang", lat: 5.3998, lng: 100.3366, phaseIndex: 3, progress: 41, opening: "Q3 2030", note: "Pier columns are going up along the Lim Chong Eu expressway." },
-  { code: "S17", name: "Sungai Pinang", lat: 5.3935, lng: 100.3328, phaseIndex: 3, progress: 44, opening: "Q3 2030", note: "Piers beside the Sungai Pinang river mouth; night lane closures on the expressway." },
-  { code: "S16", name: "East Jelutong", lat: 5.3858, lng: 100.3287, phaseIndex: 3, progress: 48, opening: "Q2 2030", note: "Pier caps are being cast overnight beside the expressway." },
-  { code: "S15", name: "Penang Waterfront", lat: 5.3768, lng: 100.3246, phaseIndex: 3, progress: 52, opening: "Q2 2030", note: "Piers are rising along the waterfront; the footpath is diverted." },
-  { code: "S14", name: "Gelugor", lat: 5.3676, lng: 100.3196, phaseIndex: 4, progress: 58, opening: "Q1 2030", note: "Deck segments are being launched near Jalan Akuarium." },
-  { code: "S13", name: "Jalan Universiti", lat: 5.36, lng: 100.315, phaseIndex: 4, progress: 61, opening: "Q1 2030", note: "Deck launching between Gelugor and Batu Uban.", nearby: ["Universiti Sains Malaysia (USM)"] },
-  { code: "S12", name: "Batu Uban", lat: 5.3532, lng: 100.3118, phaseIndex: 4, progress: 63, opening: "Q1 2030", note: "Station platforms are being formed on the completed viaduct." },
-  { code: "S11", name: "Sungai Dua", lat: 5.3482, lng: 100.3082, phaseIndex: 4, progress: 66, opening: "Q1 2030", depot: true, note: "Viaduct links to the depot; roads around Jalan Sungai Dua are being reinstated." },
-  { code: "S10", name: "Sungai Nibong", lat: 5.3436, lng: 100.3058, phaseIndex: 2, progress: 36, opening: "Q4 2030", note: "Bored piling between the roundabout and Jalan Tengku Kudin.", nearby: ["Sungai Nibong bus terminal"] },
-  { code: "S09", name: "Bukit Jambul", lat: 5.3368, lng: 100.293, phaseIndex: 4, progress: 70, opening: "Q1 2030", note: "Deck segments are in place; station roof works have started." },
-  { code: "S08", name: "SPICE", lat: 5.33, lng: 100.2868, phaseIndex: 4, progress: 72, opening: "Q1 2030", note: "Deck launching beside SPICE; water mains have been relocated.", nearby: ["SPICE Arena"] },
-  { code: "S07", name: "Jalan Tengah", lat: 5.3228, lng: 100.2888, phaseIndex: 5, progress: 80, opening: "Q4 2029", note: "Viaduct complete; roads around the station are being reinstated." },
-  { code: "S06", name: "FIZ North", lat: 5.3125, lng: 100.2945, phaseIndex: 5, progress: 83, opening: "Q4 2029", note: "Station fit-out under way; Jalan Mayang Pasir lanes reopening in stages." },
-  { code: "S05", name: "FIZ South", lat: 5.3025, lng: 100.295, phaseIndex: 5, progress: 85, opening: "Q4 2029", note: "Station fit-out under way beside the industrial zone.", nearby: ["Bayan Lepas Free Industrial Zone (FIZ)"] },
-  { code: "S04", name: "Sungai Tiram", lat: 5.2935, lng: 100.2862, phaseIndex: 5, progress: 87, opening: "Q4 2029", note: "Viaduct complete; landscaping and road reinstatement under way." },
-  { code: "S03", name: "Penang International Airport", lat: 5.2972, lng: 100.2772, phaseIndex: 5, progress: 88, opening: "Q4 2029", note: "Covered walkway to the terminal is being built." },
-  { code: "S02", name: "Permatang Damar Laut", lat: 5.28, lng: 100.276, phaseIndex: 4, progress: 74, opening: "Q1 2030", note: "Launching gantry working south of the airport." },
-  { code: "A01", name: "PSR-A", lat: 5.261, lng: 100.279, phaseIndex: 2, progress: 30, opening: "Q4 2030", provisional: true, depot: true, note: "Provisional terminus on the southern island, next to the second depot." },
-];
-
-/**
- * The line's two routes as station codes in travel order. They meet at
- * Macallum (S19), the interchange.
- */
-export const LRT_ROUTES: { id: "main" | "link"; name: string; stations: string[] }[] = [
-  {
-    id: "main",
-    name: "KOMTAR – PSR-A",
-    stations: ["S20", "S19", "S18", "S17", "S16", "S15", "S14", "S13", "S12", "S11", "S10", "S09", "S08", "S07", "S06", "S05", "S04", "S03", "S02", "A01"],
-  },
-  { id: "link", name: "Penang Sentral – Macallum", stations: ["S31", "S30", "S19"] },
-];
-
-export const stationByCode = (code: string) => LRT_STATIONS.find((s) => s.code === code);
-
-/** Map polylines for each route. */
-export const LRT_LINES: [number, number][][] = LRT_ROUTES.map((r) =>
-  r.stations.map((code) => {
-    const s = stationByCode(code)!;
-    return [s.lat, s.lng] as [number, number];
-  }),
-);
 
 /** Our own site photos. The database saves only the number (0, 1, 2, ...), so never change the order; add new ones at the end. */
 export const SITE_IMAGES = [

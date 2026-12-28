@@ -45,6 +45,11 @@ export function announcementEditorProblem(viewer: Viewer, access: AdminAccess): 
   return adminOnlyProblem(viewer, access, "Only admins can change announcements.");
 }
 
+/** Who may enter how far a station is built: the same rule as the map tools. */
+export function stationEditorProblem(viewer: Viewer, access: AdminAccess): string | null {
+  return adminOnlyProblem(viewer, access, "Only admins can update a station.");
+}
+
 function adminOnlyProblem(viewer: Viewer, access: AdminAccess, notAdmin: string): string | null {
   if (viewer.role === "guest") return "Your session has ended. Sign in again.";
   if (viewer.role !== "admin") return notAdmin;

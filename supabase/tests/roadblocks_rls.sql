@@ -1,5 +1,5 @@
 -- Tests for roadblocks, their drawn road lines, and the function publish_post
--- (migration create_roadblocks).
+-- (migrations create_roadblocks and roadblock_phases).
 --
 -- How to run: paste the whole file into the Supabase SQL editor and press Run.
 --   Pass = no error.
@@ -163,7 +163,9 @@ begin
       ('a zone that is too small', '{"radius_m": 49}'),
       ('a zone that is too big', '{"radius_m": 1001}'),
       ('a closing time but no opening time', '{"closes_at": "22:00"}'),
-      ('a phase that does not exist', '{"phase_index": 7}'),
+      ('a phase that does not exist', '{"phase_index": 5}'),
+      ('no reason for the closure', '{"description": " "}'),
+      ('no description at all', '{"description": null}'),
       ('a detour outside Penang', '{"detour_path": {"type": "LineString", "coordinates": [[100.32, 5.38], [101.69, 3.14]]}}'),
       ('detour roads but no detour', '{"detour_path": null}'),
       ('a line outside Penang', '{"segments": [{"kind": "full", "road": "X", "path": {"type": "LineString", "coordinates": [[100.32, 5.38], [101.69, 3.14]]}}]}'),
@@ -230,7 +232,7 @@ begin
   exception when check_violation then null; -- expected
   end;
   perform public.publish_post(current_setting('test.news')::jsonb, jsonb_build_array(jsonb_build_object(
-    'kind', 'done', 'id', target, 'roadblock', good || '{"status": "completed", "phase_index": 6}')));
+    'kind', 'done', 'id', target, 'roadblock', good || '{"status": "completed", "phase_index": 4}')));
   if not exists (select 1 from public.roadblocks where id = target and archive_reason = 'done' and status = 'completed') then
     raise exception 'FAIL 8b: the finished roadblock was not kept as done';
   end if;
@@ -329,8 +331,8 @@ begin
     end;
 
     begin
-      insert into public.roadblocks (road, area_id, pin, closure, modes, radius_m, status, start_date, end_date, phase_index)
-      values ('RB test: direct', 'jelutong', extensions.st_setsrid(extensions.st_makepoint(100.32, 5.38), 4326), 'full', '{car}', 100, 'active', '2027-01-01', '2027-01-02', 0);
+      insert into public.roadblocks (road, area_id, pin, closure, modes, radius_m, status, start_date, end_date, phase_index, description)
+      values ('RB test: direct', 'jelutong', extensions.st_setsrid(extensions.st_makepoint(100.32, 5.38), 4326), 'full', '{car}', 100, 'active', '2027-01-01', '2027-01-02', 0, 'Test');
       raise exception 'FAIL 12d: % added a roadblock directly', who.name;
     exception when insufficient_privilege then null; -- expected: refused by the row rules
     end;
