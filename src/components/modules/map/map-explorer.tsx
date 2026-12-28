@@ -7,14 +7,15 @@ import { ArrowDownUp, ArrowLeft, ChevronRight, ChevronUp, CircleCheck, MapPin, R
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { AREAS, PLACES, stationByCode } from "@/lib/mock-data";
+import { AREAS, PLACES } from "@/lib/mock-data";
+import { findStation } from "@/lib/stations";
 import { circleBounds, formatDistance, haversine, suggestRoutes } from "@/lib/geo";
 import { CLOSURE_TYPES, closureTypeOf, type ClosureTypeId } from "@/lib/closure-type";
 import { detourFocusPoints, detourLabel, showsDetour } from "@/lib/detour";
-import type { LatLng, Place, Roadblock } from "@/lib/types";
+import type { LatLng, LrtNetwork, Place, Roadblock, StationFeed } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useStableCallback } from "@/hooks/use-stable-callback";
-import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
+import { LrtNotice, RoadblocksNotice } from "@/components/shared/roadblocks-notice";
 import { ModeFilter, useModeFilteredRoadblocks } from "@/components/shared/travel-modes";
 import { useStore } from "@/store/useStore";
 import type { MapFocus } from "./base-layers";
@@ -44,6 +45,8 @@ type Panel = "route" | "roadblock" | "detour" | null;
 
 /** From this width the roadblock card is a side panel (see SlideOver); below it, a bottom sheet. */
 const SIDE_PANEL_PX = 768;
+/** From this width there is room for the search card, a station's box and the side panel next to each other. */
+const ROOM_FOR_ALL_PX = 1100;
 type Mode = "search" | "route";
 
 /** The place shown with its radius while searching: a searched place, a followed area or a station. */
@@ -55,11 +58,11 @@ const DEFAULT_RADIUS: Record<Shown["kind"], number> = { area: 1000, station: 500
 type LinkTarget = { focus: MapFocus | null; shown: Shown | null; roadblockId: string | null };
 
 /** What a link like /map?area=sungai-dua, ?station=S11 or ?roadblock=<id> should show. */
-function linkTarget(params: { get(name: string): string | null }, roadblocks: Roadblock[], n: number): LinkTarget {
+function linkTarget(params: { get(name: string): string | null }, roadblocks: Roadblock[], lrt: LrtNetwork | null, n: number): LinkTarget {
   const key = `link-${n}`;
   const rb = roadblocks.find((r) => r.id === params.get("roadblock"));
   if (rb) return { focus: { kind: "point", at: rb, zoom: 16, key }, shown: null, roadblockId: rb.id };
-  const station = stationByCode(params.get("station") ?? "");
+  const station = lrt && findStation(lrt.stations, params.get("station") ?? "");
   if (station) {
     return {
       focus: { kind: "point", at: station, zoom: 15, key },
@@ -243,7 +246,9 @@ function StopDot({ letter, tone }: { letter: string; tone: string }) {
 /* Explorer                                                            */
 /* ------------------------------------------------------------------ */
 
-export function MapExplorer() {
+/** `stationFeed` is the LRT line, read on the server (src/app/map/page.tsx). */
+export function MapExplorer({ stationFeed }: { stationFeed: StationFeed }) {
+  const lrt = stationFeed.status === "ok" ? stationFeed : null;
   const params = useSearchParams();
   const allRoadblocks = useStore((s) => s.roadblocks);
   /** False until the list has arrived: then the page must not call any road or route clear. */
@@ -253,7 +258,7 @@ export function MapExplorer() {
   const now = useMinuteNow();
   const cardRef = useRef<HTMLElement>(null);
 
-  const [initial] = useState(() => linkTarget(params, allRoadblocks, 0));
+  const [initial] = useState(() => linkTarget(params, allRoadblocks, lrt, 0));
   const [mode, setMode] = useState<Mode>(params.get("mode") === "route" ? "route" : "search");
   const [shown, setShown] = useState<Shown | null>(initial.shown);
   const [radiusM, setRadiusM] = useState(initial.shown ? DEFAULT_RADIUS[initial.shown.kind] : 1000);
@@ -272,7 +277,7 @@ export function MapExplorer() {
   const [link, setLink] = useState({ key: linkKey, n: 0 });
   if (link.key !== linkKey) {
     const n = link.n + 1;
-    const t = linkTarget(params, allRoadblocks, n);
+    const t = linkTarget(params, allRoadblocks, lrt, n);
     setLink({ key: linkKey, n });
     setFocus(t.focus);
     if (t.shown) {
@@ -416,6 +421,28 @@ export function MapExplorer() {
     selectRoute(id);
   });
 
+  /** The part of the screen that no card, bar or menu covers. A station's box must fit in it. */
+  const freeArea = useStableCallback(() => {
+    const { innerWidth: width, innerHeight: height } = window;
+    const card = cardRef.current?.getBoundingClientRect();
+    const cardBeside = width >= 640;
+    const panelBeside = panel !== null && width >= ROOM_FOR_ALL_PX;
+    // Phones: above the tab bar, and above the detour bar when it is there. Wider: above the legend.
+    const bottom = width >= SIDE_PANEL_PX ? 80 : panel === "detour" ? 170 : 92;
+    return {
+      // On phones: right of the + and - buttons.
+      left: cardBeside && card ? card.right + 12 : 54,
+      top: cardBeside || !card ? 80 : card.bottom + 8,
+      right: width - (panelBeside ? 440 : 8),
+      bottom: height - bottom,
+    };
+  });
+  const openStation = useStableCallback(() => {
+    // Without room for both, the station takes the place of the open card.
+    if (panel !== "detour" && window.innerWidth < ROOM_FOR_ALL_PX) setPanel(null);
+  });
+  const stationDetails = useMemo(() => ({ freeArea, onOpen: openStation }), [freeArea, openStation]);
+
   const mapStops = useMemo(() => (mode === "route" ? [from, to].filter((p): p is Place => p !== null) : []), [mode, from, to]);
   const highlight = useMemo<MapHighlight | null>(
     () => (mode === "search" && shown ? { lat: shown.lat, lng: shown.lng, label: shown.label, kind: shown.kind, radiusM } : null),
@@ -425,6 +452,7 @@ export function MapExplorer() {
   return (
     <div className="mu-map-full relative h-dvh w-full overflow-hidden">
       <LiveMap
+        lrt={lrt}
         roadblocks={roadblocks}
         stops={mapStops}
         routes={routes}
@@ -436,6 +464,7 @@ export function MapExplorer() {
         now={now}
         onRoadblockClick={openRoadblock}
         onRouteClick={clickRoute}
+        stationDetails={stationDetails}
       />
 
       {/* Search & route planner: full width on phones, a floating card from small tablets up */}
@@ -614,6 +643,7 @@ export function MapExplorer() {
         )}
 
         <RoadblocksNotice className="mt-3" />
+        <LrtNotice feed={stationFeed} className="mt-3" />
         <div className="mt-3 rounded-[22px] bg-slate-50 p-2.5 ring-1 ring-slate-100">
           <div className="mb-2 px-1">
             <p className="text-sm font-semibold text-slate-800">How are you travelling?</p>

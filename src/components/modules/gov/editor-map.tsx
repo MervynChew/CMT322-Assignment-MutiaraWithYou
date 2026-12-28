@@ -3,7 +3,7 @@
 // Client-only (loaded with next/dynamic ssr:false): interactive admin canvas.
 import { useEffect, useState } from "react";
 import { Circle, CircleMarker, Marker, Polyline, Tooltip, useMap, useMapEvents, ZoomControl } from "react-leaflet";
-import type { ArchivedRoadblock, ClosureType, LatLng, PendingChange, Roadblock } from "@/lib/types";
+import type { ArchivedRoadblock, ClosureType, LatLng, LrtNetwork, PendingChange, Roadblock } from "@/lib/types";
 import { BaseLayers, FocusController, PENANG_CENTER, SizeInvalidator, type MapFocus } from "@/components/modules/map/base-layers";
 import { roadblockIcon } from "@/components/modules/map/pins";
 import { SegmentLines } from "@/components/modules/map/segment-lines";
@@ -34,6 +34,8 @@ export type DrawPreview = {
 export type RejectFlash = { at: LatLng; key: number };
 
 export type EditorMapProps = {
+  /** The LRT line, or null when it could not be read. */
+  lrt: LrtNetwork | null;
   roadblocks: Roadblock[];
   pending: PendingChange[];
   /** Past roadblocks, shown in grey when the layer is on (not draggable; clicking opens them to restore). */
@@ -78,6 +80,7 @@ function DrawMode({ active }: { active: boolean }) {
 }
 
 export default function EditorMap({
+  lrt,
   roadblocks,
   pending,
   archived,
@@ -124,7 +127,7 @@ export default function EditorMap({
       zoom={13}
       className={mapClass}
     >
-      <BaseLayers showLine={layers.line} showStations={layers.stations} />
+      <BaseLayers lrt={lrt} showLine={layers.line} showStations={layers.stations} />
       <ZoomControl position="bottomleft" />
       <SizeInvalidator token={sizeToken} />
       <FocusController focus={focus} padRight={padRight} />

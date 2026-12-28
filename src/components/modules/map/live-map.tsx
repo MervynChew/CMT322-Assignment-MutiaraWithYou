@@ -4,8 +4,8 @@ import { Fragment, memo, useMemo } from "react";
 import { Circle, Marker, Polyline, Tooltip, ZoomControl } from "react-leaflet";
 import type { RouteSuggestion } from "@/lib/geo";
 import { isOverdue } from "@/lib/time";
-import type { LatLng, Roadblock } from "@/lib/types";
-import { BaseLayers, FocusController, PENANG_CENTER, type MapFocus } from "./base-layers";
+import type { LatLng, LrtNetwork, Roadblock } from "@/lib/types";
+import { BaseLayers, FocusController, PENANG_CENTER, type MapFocus, type StationDetailsOptions } from "./base-layers";
 import { placeIcon, roadblockIcon, stopIcon } from "./pins";
 import { SegmentLines } from "./segment-lines";
 import { DetourLine } from "./detour-line";
@@ -18,6 +18,8 @@ import { effectiveModes } from "@/lib/blocked-traffic";
 export type MapHighlight = LatLng & { label: string; kind: "area" | "station"; radiusM: number };
 
 export type LiveMapProps = {
+  /** The LRT line, or null when it could not be read. */
+  lrt: LrtNetwork | null;
   roadblocks: Roadblock[];
   stops: (LatLng & { name: string })[];
   routes: RouteSuggestion[];
@@ -29,10 +31,12 @@ export type LiveMapProps = {
   now: number | null;
   onRoadblockClick: (id: string) => void;
   onRouteClick: (id: string) => void;
+  stationDetails: StationDetailsOptions;
 };
 
 /** Memoized: the map only re-renders when its data or selection actually changes. */
 function LiveMap({
+  lrt,
   roadblocks,
   stops,
   routes,
@@ -44,6 +48,7 @@ function LiveMap({
   now,
   onRoadblockClick,
   onRouteClick,
+  stationDetails,
 }: LiveMapProps) {
   const selectedRoute = routes.find((r) => r.id === selectedRouteId);
   const obstacleIds = new Set(selectedRoute?.obstacles.map((o) => o.id));
@@ -52,7 +57,7 @@ function LiveMap({
 
   return (
     <StableMap center={PENANG_CENTER} zoom={13} className="size-full">
-      <BaseLayers />
+      <BaseLayers lrt={lrt} stationDetails={stationDetails} />
       <ZoomControl position="bottomleft" />
       <FocusController focus={focus} padRight={panelOpen ? 440 : 0} />
 

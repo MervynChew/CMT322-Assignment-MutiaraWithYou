@@ -9,7 +9,8 @@ import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
 import { SiteImage } from "@/components/shared/site-image";
 import { ClosureBadge, StatusBadge } from "@/components/shared/status-badges";
 import { PhaseStepper } from "@/components/shared/phase-stepper";
-import { AREAS, CONSTRUCTION_PHASES } from "@/lib/mock-data";
+import { AREAS } from "@/lib/mock-data";
+import { phaseOf, phaseText } from "@/lib/roadblock-phases";
 import { formatPeriod, formatWindow, isOverdue, relativeTime } from "@/lib/time";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useCurrentUser, useStore } from "@/store/useStore";
@@ -123,9 +124,9 @@ export function RoadblockFeed() {
                 </dl>
                 <div>
                   <p className="mb-1.5 text-xs text-slate-500">
-                    Phase: <span className="font-medium text-blue-800">{CONSTRUCTION_PHASES[rb.phaseIndex]}</span>
+                    Phase: <span className="font-medium text-blue-800">{phaseText(rb)}</span>
                   </p>
-                  <PhaseStepper current={rb.phaseIndex} compact />
+                  <PhaseStepper current={phaseOf(rb)} compact />
                 </div>
                 <Link
                   href={`/map?roadblock=${rb.id}`}

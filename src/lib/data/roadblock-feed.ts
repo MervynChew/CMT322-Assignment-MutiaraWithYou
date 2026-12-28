@@ -3,6 +3,7 @@ import { SITE_IMAGES } from "@/lib/mock-data";
 import { malaysiaDayEnd, malaysiaMidnight } from "@/lib/time";
 import type { ArchivedRoadblock, ClosureType, LatLng, PastRoadblockFeed, Roadblock, RoadblockFeed, TravelMode } from "@/lib/types";
 import type { RoadblockChange, RoadblockInput } from "@/lib/validation/roadblock";
+import { fromPosition, type GeoLine, type GeoPoint, type Position } from "./geojson";
 
 /**
  * Turns rows of public.roadblocks into the Roadblock shape the screens use, and a checked roadblock
@@ -26,11 +27,6 @@ export const ROADBLOCK_COLUMNS =
 
 /** A past roadblock also has: why it came off the map, when, and which admin did it. */
 export const PAST_ROADBLOCK_COLUMNS = `${ROADBLOCK_COLUMNS}, archive_reason, archived_at, archived_by_name`;
-
-/** GeoJSON, a standard way to write places: [longitude, latitude]. */
-type Position = [number, number];
-type GeoPoint = { type: "Point"; coordinates: Position };
-type GeoLine = { type: "LineString"; coordinates: Position[] };
 
 /** One row as Supabase sends it. Dates are "YYYY-MM-DD", times "HH:mm:ss", updated_at a full time. */
 export type RoadblockRow = {
@@ -62,7 +58,6 @@ export type PastRoadblockRow = RoadblockRow & {
   archived_by_name: string;
 };
 
-const fromPosition = ([lng, lat]: Position): LatLng => ({ lat, lng });
 /** Six digits after the dot is about 10 cm on the ground: enough, and it keeps lines short. */
 const round = (degrees: number) => Number(degrees.toFixed(6));
 const toPosition = ({ lat, lng }: LatLng): Position => [round(lng), round(lat)];

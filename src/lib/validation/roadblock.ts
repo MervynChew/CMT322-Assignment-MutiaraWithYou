@@ -4,7 +4,8 @@ import { RADIUS_MAX, RADIUS_MIN, zoneProblem } from "@/lib/blocked-zone";
 import { effectiveClosure } from "@/lib/closure-type";
 import { detourProblem } from "@/lib/detour";
 import { formatDistance } from "@/lib/geo";
-import { CONSTRUCTION_PHASES, SITE_IMAGES, TRAVEL_MODES } from "@/lib/mock-data";
+import { SITE_IMAGES, TRAVEL_MODES } from "@/lib/mock-data";
+import { FINISHED_PHASE } from "@/lib/roadblock-phases";
 import { isRealDay, malaysiaDay } from "@/lib/time";
 import type { PendingChange, Roadblock } from "@/lib/types";
 import { roadPointSchema } from "./road";
@@ -12,7 +13,7 @@ import { roadPointSchema } from "./road";
 /**
  * What the server accepts when an admin posts roadblocks. The form in the Post tab uses the same
  * rules (roadblockProblem), but anyone can call a Server Action without our form, so the server
- * checks again. The limits match the database rules (migration create_roadblocks).
+ * checks again. The limits match the database rules (migrations create_roadblocks and roadblock_phases).
  */
 
 export const ROAD_MAX = 120;
@@ -30,6 +31,7 @@ const MAX_POST_TEXT = 300_000;
 const MAX_SEGMENTS = 30;
 
 const PICK_MODES = "Pick who is blocked: cars, motorcycles or pedestrians.";
+const PICK_PHASE = "Pick a construction phase from the list.";
 
 /** At least one kind of traffic, each once, always in the same order. */
 const modesSchema = z
@@ -70,8 +72,13 @@ const roadblockSchema = z
       .object({ start: clockSchema, end: clockSchema })
       .refine((w) => w.start !== w.end, "The daily hours need a different closing and reopening time.")
       .nullable(),
-    phaseIndex: z.number().int().min(0).max(CONSTRUCTION_PHASES.length - 1),
-    description: z.string().trim().max(DESCRIPTION_MAX, "Keep the description to 1,000 characters or fewer."),
+    phaseIndex: z.number().int().min(0, PICK_PHASE).max(FINISHED_PHASE, PICK_PHASE),
+    // The reason for the closure is written here, so it can't be empty.
+    description: z
+      .string()
+      .trim()
+      .min(1, "Write in the description why the road is closed.")
+      .max(DESCRIPTION_MAX, "Keep the description to 1,000 characters or fewer."),
     detour: z.string().trim().max(DETOUR_NOTE_MAX, `Keep the detour note to ${DETOUR_NOTE_MAX} characters or fewer.`),
     detourRoute: z
       .object({ path: lineSchema, roads: z.array(z.string().trim().min(1).max(ROAD_MAX)).max(MAX_DETOUR_ROADS) })
@@ -93,8 +100,13 @@ const roadblockSchema = z
           (zoneProblem(rb) ?? detourProblem(rb));
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   })
-  // Drawn stretches decide: any fully closed one makes it a full closure.
-  .transform((rb) => ({ ...rb, closure: effectiveClosure(rb) }));
+  .transform((rb) => ({
+    ...rb,
+    // Drawn stretches decide: any fully closed one makes it a full closure.
+    closure: effectiveClosure(rb),
+    // Work that begins later has no phase yet. On its first day it then shows as "Just started".
+    phaseIndex: rb.status === "scheduled" ? 0 : rb.phaseIndex,
+  }));
 
 /** One checked roadblock, ready to be saved (see toRoadblockPayload in src/lib/data/roadblock-feed.ts). */
 export type RoadblockInput = z.output<typeof roadblockSchema>;
@@ -145,7 +157,7 @@ const changeSchema = z.discriminatedUnion(
     z.object({
       kind: z.literal("done"),
       id: savedId,
-      roadblock: roadblockSchema.refine((rb) => rb.status === "completed", "Set the construction phase to Completed before you mark it as done."),
+      roadblock: roadblockSchema.refine((rb) => rb.status === "completed", "Set the construction phase to Finished before you mark it as done."),
     }),
     z.object({ kind: z.literal("remove"), id: savedId }),
   ],

@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { ArrowRight, CalendarClock, Construction, TrainFront } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/store/useStore";
-import { LRT_STATIONS } from "@/lib/mock-data";
 import type { Roadblock } from "@/lib/types";
 
 const LINE_1 = "Stay updated on ";
@@ -29,7 +28,8 @@ function useTypewriter(text: string, speed = 65) {
   return count;
 }
 
-export function Hero() {
+/** `stationCount` is filled in by the server (src/app/page.tsx), so the banner does not wait for it. */
+export function Hero({ stationCount }: { stationCount: React.ReactNode }) {
   const count = useTypewriter(FULL);
   const typed1 = FULL.slice(0, Math.min(count, LINE_1.length));
   const typed2 = count > LINE_1.length ? FULL.slice(LINE_1.length, count) : "";
@@ -71,8 +71,8 @@ export function Hero() {
         </h1>
 
         <p className="mt-4 max-w-lg text-blue-100/90">
-          Real-time road closures, construction phases and smart detours along the {LRT_STATIONS.length}-station
-          Mutiara LRT line, from Penang Sentral and KOMTAR to Bayan Lepas.
+          Real-time road closures, construction phases and smart detours along the Mutiara LRT line, from Penang
+          Sentral and KOMTAR to Bayan Lepas.
         </p>
 
         <div className="mt-6 flex flex-wrap gap-3">
@@ -89,7 +89,7 @@ export function Hero() {
         <dl className="mt-8 grid max-w-md grid-cols-3 gap-3">
           {[
             { label: "Active closures", value: countOf("active"), Icon: Construction },
-            { label: "Stations", value: LRT_STATIONS.length, Icon: TrainFront },
+            { label: "Stations", value: stationCount, Icon: TrainFront },
             { label: "Upcoming closures", value: countOf("scheduled"), Icon: CalendarClock },
           ].map(({ label, value, Icon }) => (
             <div key={label} className="rounded-2xl bg-white/10 p-3 ring-1 ring-white/15 backdrop-blur">
