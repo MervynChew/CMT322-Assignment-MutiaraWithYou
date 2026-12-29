@@ -9,9 +9,11 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/shared/status-badges";
 import { cn } from "@/lib/utils";
-import { AREAS, REPORT_CATEGORIES, reporterName, SUBSCRIBER_COUNTS } from "@/lib/mock-data";
+import { AREAS, REPORT_CATEGORIES, SUBSCRIBER_COUNTS } from "@/lib/mock-data";
 import { formatDate, formatDateTime, isOverdue, isSameDay } from "@/lib/time";
+import type { Report } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
+import type { ReviewReports } from "@/hooks/use-report-review";
 import { useStore } from "@/store/useStore";
 import { BarChart, HBarList, SplitBar, type BarDatum } from "./mini-charts";
 
@@ -66,19 +68,28 @@ function KpiCard({
   );
 }
 
-export function KpiCards() {
+export function KpiCards({
+  reports,
+  reportsWaiting,
+  review,
+}: {
+  reports: Report[];
+  /** Why the reports are not here (yet), or null. Before that, no card may show a number of reports. */
+  reportsWaiting: string | null;
+  review: ReviewReports;
+}) {
   const router = useRouter();
   const now = useMinuteNow();
-  const reports = useStore((s) => s.reports);
   const roadblocks = useStore((s) => s.roadblocks);
   const status = useStore((s) => s.roadblocksStatus);
   /** The time, but only once the roadblocks have loaded: before that, nothing may be called "on schedule". */
   const ready = status === "ok" ? now : null;
   const waiting = status === "failed" ? "Can't be shown right now" : "Loading…";
-  const users = useStore((s) => s.users);
-  const setReportViewed = useStore((s) => s.setReportViewed);
   const [open, setOpen] = useState<KpiKey | null>(null);
   const [range, setRange] = useState<Range>("weekly");
+
+  /** The details of these cards are about reports, so they open only once the reports are here. */
+  const openReports = (key: KpiKey) => !reportsWaiting && setOpen(key);
 
   const today = now ? reports.filter((r) => isSameDay(r.createdAt, now)) : [];
   const yesterday = now ? reports.filter((r) => isSameDay(r.createdAt, now - DAY)).length : 0;
@@ -125,19 +136,23 @@ export function KpiCards() {
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
-        <KpiCard title="Reports today" icon={FileText} accent="bg-blue-50 text-blue-700" onOpen={() => setOpen("today")} className="xl:col-span-2">
-          <p className="text-4xl font-bold tracking-tight tabular-nums">{now ? today.length : "–"}</p>
+        <KpiCard title="Reports today" icon={FileText} accent="bg-blue-50 text-blue-700" onOpen={() => openReports("today")} className="xl:col-span-2">
+          <p className="text-4xl font-bold tracking-tight tabular-nums">{now && !reportsWaiting ? today.length : "–"}</p>
           <p className="mt-1 text-xs text-slate-500">
-            {now ? `${today.length >= yesterday ? "▲" : "▼"} vs ${yesterday} yesterday` : "Loading…"}
+            {reportsWaiting ? reportsWaiting : now ? `${today.length >= yesterday ? "▲" : "▼"} vs ${yesterday} yesterday` : "Loading…"}
           </p>
         </KpiCard>
 
-        <KpiCard title="Viewed vs pending" icon={Eye} accent="bg-sky-50 text-sky-700" onOpen={() => setOpen("viewed")} className="xl:col-span-2">
+        <KpiCard title="Viewed vs pending" icon={Eye} accent="bg-sky-50 text-sky-700" onOpen={() => openReports("viewed")} className="xl:col-span-2">
           <p className="mb-3 text-4xl font-bold tracking-tight tabular-nums">
-            {Math.round((viewed.length / Math.max(1, reports.length)) * 100)}%
+            {reportsWaiting ? "–" : `${Math.round((viewed.length / Math.max(1, reports.length)) * 100)}%`}
             <span className="ml-1 text-sm font-medium text-slate-500">reviewed</span>
           </p>
-          <SplitBar a={viewed.length} b={notViewed.length} aLabel="Viewed" bLabel="Pending review" />
+          {reportsWaiting ? (
+            <p className="text-xs text-slate-500">{reportsWaiting}</p>
+          ) : (
+            <SplitBar a={viewed.length} b={notViewed.length} aLabel="Viewed" bLabel="Pending review" />
+          )}
         </KpiCard>
 
         <KpiCard title="Overdue roadblocks" icon={TriangleAlert} accent="bg-rose-50 text-rose-600" onOpen={() => setOpen("overdue")} className="xl:col-span-2">
@@ -147,11 +162,11 @@ export function KpiCards() {
           </p>
         </KpiCard>
 
-        <KpiCard title="Report trends" icon={ChartColumn} accent="bg-indigo-50 text-indigo-700" onOpen={() => setOpen("trend")} className="sm:col-span-2 xl:col-span-3" action={rangeToggle}>
+        <KpiCard title="Report trends" icon={ChartColumn} accent="bg-indigo-50 text-indigo-700" onOpen={() => openReports("trend")} className="sm:col-span-2 xl:col-span-3" action={rangeToggle}>
           <p className="mb-2 text-sm text-slate-500">
-            <b className="text-2xl text-slate-900 tabular-nums">{trendTotal}</b> reports in the last {range === "weekly" ? "7 days" : "4 weeks"}
+            <b className="text-2xl text-slate-900 tabular-nums">{reportsWaiting ? "–" : trendTotal}</b> reports in the last {range === "weekly" ? "7 days" : "4 weeks"}
           </p>
-          <BarChart data={trend[range]} height={90} />
+          {reportsWaiting ? <p className="text-xs text-slate-500">{reportsWaiting}</p> : <BarChart data={trend[range]} height={90} />}
         </KpiCard>
 
         <KpiCard title="Active subscriptions by location" icon={BellRing} accent="bg-blue-50 text-blue-700" onOpen={() => setOpen("subs")} className="sm:col-span-2 xl:col-span-3">
@@ -184,7 +199,7 @@ export function KpiCards() {
                   {today.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell className="font-mono text-xs">{r.id}</TableCell>
-                      <TableCell>{roadblocks.find((b) => b.id === r.roadblockId)?.road}</TableCell>
+                      <TableCell>{r.road}</TableCell>
                       <TableCell>{categoryLabel(r.entries[0].category)}</TableCell>
                       <TableCell>{formatDateTime(r.createdAt)}</TableCell>
                     </TableRow>
@@ -213,9 +228,9 @@ export function KpiCards() {
                   <li key={r.id} className="flex items-center gap-3 p-3 text-sm">
                     <span className="font-mono text-xs text-blue-700">{r.id}</span>
                     <span className="min-w-0 flex-1 truncate">
-                      {roadblocks.find((b) => b.id === r.roadblockId)?.road} — {reporterName(r.userId, users)}
+                      {r.road} — {r.reporterName}
                     </span>
-                    <Button size="xs" variant="outline" className="rounded-full" onClick={() => setReportViewed(r.id, true)}>
+                    <Button size="xs" variant="outline" className="rounded-full" onClick={() => review([r.id], "viewed")}>
                       <Eye /> Mark viewed
                     </Button>
                   </li>

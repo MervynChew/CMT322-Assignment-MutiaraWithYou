@@ -159,34 +159,55 @@ export type ReportEntry = {
   note: string;
   category: ReportCategory;
   observedAt: string; // ISO
-  images: string[]; // file names (mock upload)
-  /** Browser object URLs for photos uploaded this session (seed data has none). */
-  imageUrls?: string[];
-  /** Older entries: how far from the pin the reporter was when filing, and where. */
-  distanceM?: number;
-  positionLabel?: string;
+  /** Addresses on our own site, in order. Each one checks who is asking (src/app/api/report-photos). */
+  photos: string[];
 };
 
-/** Who handled a report and when: kept so every view / focus change is attributable. */
+/** What an admin can do to a report: mark it viewed or pending again, star it or take the star off. */
+export type ReportAction = "viewed" | "unviewed" | "focused" | "unfocused";
+
+/** One line of public.report_logs: which admin did what to a report, and when. The database writes it. */
 export type ReportLogEntry = {
   at: string; // ISO
-  action: "viewed" | "unviewed" | "focused" | "unfocused";
-  adminId: string;
+  action: ReportAction;
   adminName: string;
 };
 
+/** A citizen report, saved in public.reports (see src/lib/data/report-feed.ts). */
 export type Report = {
+  /** "RPT-1001" */
   id: string;
-  roadblockId: string;
   userId: string;
+  /** The reporter, as they were when they sent it. Only the citizen and the admins get to see this. */
+  reporterName: string;
+  reporterEmail: string;
+  roadblockId: string;
+  /** The road and area when it was sent, so the report still names them after the roadblock is off the map. */
+  road: string;
+  areaId: string;
   createdAt: string; // ISO
   viewed: boolean;
-  /** Flagged by an admin for follow-up. */
+  viewedAt?: string; // ISO
+  /** Starred by an admin for follow-up. */
   focused?: boolean;
+  focusedAt?: string; // ISO
   /** First entry is the original report; later entries are appended updates. */
   entries: ReportEntry[];
+  /** Only the server's list for admins has it. */
   log?: ReportLogEntry[];
 };
+
+/**
+ * Reports as the server read them (a citizen's own, or all of them for an admin), or the database
+ * could not be reached.
+ */
+export type ReportsFeed = { status: "ok"; reports: Report[] } | { status: "failed" };
+
+/** How many reports each roadblock has, by roadblock id. Public: only a number, never who. */
+export type ReportCounts = Record<string, number>;
+
+/** The numbers as the server read them. `readAt`: see RoadblockFeed. */
+export type ReportCountsFeed = { readAt: number } & ({ status: "ok"; counts: ReportCounts } | { status: "failed" });
 
 /** A public notice, saved in public.announcements (see src/lib/data/announcement-feed.ts). */
 export type Announcement = {
@@ -263,6 +284,6 @@ export type PendingAnnouncement = Omit<Announcement, "date" | "author"> & { pdfF
 export type ActivityItem = {
   id: string;
   at: string; // ISO
-  kind: "post" | "announcement" | "review" | "report";
+  kind: "post" | "announcement";
   text: string;
 };

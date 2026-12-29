@@ -10,8 +10,15 @@ import { cn } from "@/lib/utils";
 import { AREAS } from "@/lib/mock-data";
 import { formatDateTime } from "@/lib/time";
 import type { Report } from "@/lib/types";
-import { findRoadblock, useCurrentUser, useSessionUserId, useStore } from "@/store/useStore";
+import { updatesLeft } from "@/lib/validation/report";
+import { useStore } from "@/store/useStore";
 import { ReportStatusLine } from "./report-status-line";
+
+/** An update needs a report that is not reviewed yet, has room for one, and a roadblock that is still on the map. */
+function useCanUpdate(report: Report | null): boolean {
+  const live = useStore((s) => s.roadblocks.some((r) => r.id === report?.roadblockId && r.status !== "completed"));
+  return !!report && !report.viewed && live && updatesLeft(report) > 0;
+}
 
 export function ReportStatusChips({ report }: { report: Report }) {
   return (
@@ -43,10 +50,8 @@ function ReportCard({
   onAddUpdate: (roadblockId: string) => void;
   onView: (id: string) => void;
 }) {
-  // Past roadblocks (off the public map) keep their name here, but can't take updates.
-  const roadblock = useStore((s) => findRoadblock(s, report.roadblockId));
-  const live = useStore((s) => s.roadblocks.some((r) => r.id === report.roadblockId));
-  const area = AREAS.find((a) => a.id === roadblock?.areaId);
+  const canUpdate = useCanUpdate(report);
+  const area = AREAS.find((a) => a.id === report.areaId);
   const [expanded, setExpanded] = useState(false);
   const latest = report.entries[report.entries.length - 1];
 
@@ -69,7 +74,7 @@ function ReportCard({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="font-mono text-xs font-semibold text-blue-700">{report.id}</p>
-            <h3 className="font-semibold">{roadblock?.road ?? "Removed roadblock"}</h3>
+            <h3 className="font-semibold">{report.road}</h3>
             <p className="flex items-center gap-1 text-xs text-slate-500">
               <MapPin className="size-3 shrink-0" /> {area?.name} · Filed {formatDateTime(report.createdAt)}
             </p>
@@ -95,7 +100,7 @@ function ReportCard({
             </button>
           )}
           <div className="ml-auto flex gap-1.5">
-            {!report.viewed && live && (
+            {canUpdate && (
               <Button size="xs" variant="outline" className="rounded-full" onClick={() => onAddUpdate(report.roadblockId)}>
                 <PenLine /> Add update
               </Button>
@@ -115,9 +120,9 @@ function ReportCard({
                   {i === 0 ? "Original report" : `Update ${i}`} · {formatDateTime(e.at)}
                 </p>
                 <p className="text-slate-700">{e.note}</p>
-                {e.images.length > 0 && (
+                {e.photos.length > 0 && (
                   <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                    <ImageIcon className="size-3" /> {e.images.join(", ")}
+                    <ImageIcon className="size-3" /> {e.photos.length} photo{e.photos.length === 1 ? "" : "s"}
                   </p>
                 )}
               </li>
@@ -142,9 +147,7 @@ function ReportViewer({
   onClose: () => void;
   onAddUpdate: (roadblockId: string) => void;
 }) {
-  const user = useCurrentUser();
-  const roadblock = useStore((s) => findRoadblock(s, report?.roadblockId));
-  const live = useStore((s) => s.roadblocks.some((r) => r.id === report?.roadblockId));
+  const canUpdate = useCanUpdate(report);
 
   return (
     <Dialog open={!!report} onOpenChange={(o) => !o && onClose()}>
@@ -160,7 +163,7 @@ function ReportViewer({
               </Button>
               <DialogTitle className="flex flex-wrap items-center gap-2 pr-8">
                 <span className="font-mono text-sm text-blue-700">{report.id}</span>
-                <span className="min-w-0 truncate">{roadblock?.road ?? "Removed roadblock"}</span>
+                <span className="min-w-0 truncate">{report.road}</span>
               </DialogTitle>
               <DialogDescription asChild>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -181,13 +184,13 @@ function ReportViewer({
             <div className="scroll-inset min-h-0 flex-1 overflow-y-auto">
               <div className="space-y-8 p-4 sm:p-6">
                 {report.entries.map((e, i) => (
-                  <ReportSheet key={i} report={report} entry={e} index={i} roadblock={roadblock} reporter={user.name} email={user.email} />
+                  <ReportSheet key={i} report={report} entry={e} index={i} />
                 ))}
                 <HandlingLog report={report} audience="citizen" />
               </div>
             </div>
 
-            {!report.viewed && live && (
+            {canUpdate && (
               <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-5 py-3">
                 <p className="mr-auto hidden text-xs text-slate-500 sm:block">Not reviewed yet, so you can still add to it.</p>
                 <Button variant="ghost" className="rounded-full" onClick={onClose}>Close</Button>
@@ -209,11 +212,8 @@ function ReportViewer({
   );
 }
 
-export function ReportHistory({ onAddUpdate }: { onAddUpdate: (roadblockId: string) => void }) {
-  // Select the stable array, then derive (a filtered selector would return a new array every render).
-  const allReports = useStore((s) => s.reports);
-  const me = useSessionUserId();
-  const reports = allReports.filter((r) => r.userId === me);
+/** "My reports". The list comes from the database, newest first. */
+export function ReportHistory({ reports, onAddUpdate }: { reports: Report[]; onAddUpdate: (roadblockId: string) => void }) {
   const pending = reports.filter((r) => !r.viewed);
   const viewed = reports.filter((r) => r.viewed);
   const [viewingId, setViewingId] = useState<string | null>(null);

@@ -2,9 +2,8 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { isRealAccount, syncViewerUser } from "@/lib/auth/viewer";
+import { viewerUsers } from "@/lib/auth/viewer";
 import { fitRadius } from "@/lib/blocked-zone";
-import { ADMIN_USER_ID, CURRENT_USER_ID, SAMPLE_USERS } from "@/lib/mock-data";
 import type {
   ActivityItem,
   ArchivedRoadblock,
@@ -12,9 +11,8 @@ import type {
   PendingAnnouncement,
   LatLng,
   PendingChange,
-  Report,
-  ReportEntry,
-  ReportLogEntry,
+  ReportCounts,
+  ReportCountsFeed,
   Role,
   Roadblock,
   RoadblockFeed,
@@ -47,6 +45,7 @@ type State = {
   modeFilter: TravelMode[];
   /** When the viewer last opened the announcements list (drives the unread badge). */
   announcementsSeenAt: string | null;
+  /** Only whoever is signed in now, copied from the viewer. Empty for a guest. */
   users: User[];
   /**
    * Roadblocks the public sees (map, home page, report form). A copy of the server's list, only to
@@ -64,7 +63,9 @@ type State = {
   archive: ArchivedRoadblock[];
   archiveStatus: RoadblocksStatus;
   archiveReadAt: number;
-  reports: Report[];
+  /** How many reports each roadblock has: public numbers from the server. null while we don't know them. */
+  reportCounts: ReportCounts | null;
+  reportCountsReadAt: number;
   pendingChanges: PendingChange[];
   /**
    * Announcements drafted in the Post tab, not yet posted (they stay only in this tab).
@@ -90,6 +91,8 @@ type Actions = {
   showRoadblocks: (feed: RoadblockFeed) => void;
   /** The same for the past roadblocks, on admin pages. */
   showPastRoadblocks: (feed: PastRoadblockFeed) => void;
+  /** The same for the public number of reports, on the home page and the map. */
+  showReportCounts: (feed: ReportCountsFeed) => void;
 
   setModeFilter: (modes: TravelMode[]) => void;
   markAnnouncementsSeen: () => void;
@@ -112,13 +115,6 @@ type Actions = {
   setNeedsAnnouncement: (on: boolean) => void;
   discardPendingAnnouncement: (id: string) => void;
 
-  createReport: (roadblockId: string, entry: Omit<ReportEntry, "at">) => string;
-  appendToReport: (reportId: string, entry: Omit<ReportEntry, "at">) => void;
-  /** Marks a report viewed / pending review, recording which admin did it. */
-  setReportViewed: (reportId: string, viewed: boolean) => void;
-  /** Adds / removes a report from the admin focus list, recording which admin did it. */
-  setReportFocus: (reportIds: string[], focused: boolean) => void;
-
   setPosition: (p: UserPosition | null) => void;
 };
 
@@ -131,22 +127,22 @@ const NO_ARCHIVE: Pick<State, "archive" | "archiveStatus" | "archiveReadAt"> = {
 
 /**
  * Copies the server's viewer into the screen state. It waits until both have arrived:
- * the viewer, and the settings saved in this browser (reading those replaces the user list).
+ * the viewer, and the settings saved in this browser.
  */
-function applyViewer(s: Pick<State, "viewer" | "storageReady" | "users">): Partial<State> {
+function applyViewer(s: Pick<State, "viewer" | "storageReady">): Partial<State> {
   if (!s.viewer || !s.storageReady) return {};
   const v = s.viewer;
   return {
     role: v.role,
     sessionUserId: v.role === "guest" ? null : v.id,
-    users: syncViewerUser(s.users, v),
+    users: viewerUsers(v),
     sessionReady: true,
   };
 }
 
 export const useStore = create<Store>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       sessionReady: false,
       storageReady: false,
       viewer: null,
@@ -154,12 +150,13 @@ export const useStore = create<Store>()(
       sessionUserId: null,
       modeFilter: ALL_MODES,
       announcementsSeenAt: null,
-      users: SAMPLE_USERS,
+      users: [],
       roadblocks: [],
       roadblocksStatus: "loading",
       roadblocksReadAt: 0,
       ...NO_ARCHIVE,
-      reports: [],
+      reportCounts: null,
+      reportCountsReadAt: 0,
       activity: [],
       pendingChanges: [],
       pendingAnnouncements: [],
@@ -189,6 +186,12 @@ export const useStore = create<Store>()(
           if (feed.readAt < s.archiveReadAt) return {};
           if (feed.status === "ok") return { archive: feed.past, archiveStatus: "ok", archiveReadAt: feed.readAt };
           return s.archiveStatus === "ok" ? {} : { archiveStatus: "failed", archiveReadAt: feed.readAt };
+        }),
+
+      showReportCounts: (feed) =>
+        set((s) => {
+          if (feed.status === "failed" || feed.readAt < s.reportCountsReadAt) return {};
+          return { reportCounts: feed.counts, reportCountsReadAt: feed.readAt };
         }),
 
       setModeFilter: (modes) => set({ modeFilter: modes.length ? modes : ALL_MODES }),
@@ -289,58 +292,6 @@ export const useStore = create<Store>()(
       };
     }),
 
-  createReport: (roadblockId, entry) => {
-    const max = Math.max(...get().reports.map((r) => Number(r.id.replace("RPT-", "")) || 0), 1000);
-    const id = `RPT-${max + 1}`;
-    const at = new Date().toISOString();
-    const report: Report = {
-      id,
-      roadblockId,
-      userId: get().sessionUserId ?? CURRENT_USER_ID,
-      createdAt: at,
-      viewed: false,
-      entries: [{ ...entry, at }],
-    };
-    set((s) => ({
-      reports: [report, ...s.reports],
-      activity: [{ id: uid("ac"), at, kind: "report", text: `New report ${id}` }, ...s.activity],
-    }));
-    return id;
-  },
-
-  appendToReport: (reportId, entry) =>
-    set((s) => ({
-      reports: s.reports.map((r) =>
-        r.id === reportId ? { ...r, entries: [...r.entries, { ...entry, at: new Date().toISOString() }] } : r,
-      ),
-    })),
-
-  setReportViewed: (reportId, viewed) =>
-    set((s) => {
-      const report = s.reports.find((r) => r.id === reportId);
-      if (!report || report.viewed === viewed) return {};
-      const entry = logEntry(s, viewed ? "viewed" : "unviewed");
-      return {
-        reports: s.reports.map((r) => (r.id === reportId ? { ...r, viewed, log: [...(r.log ?? []), entry] } : r)),
-        activity: viewed
-          ? [{ id: uid("ac"), at: entry.at, kind: "review", text: `${entry.adminName} reviewed ${reportId}` }, ...s.activity]
-          : s.activity,
-      };
-    }),
-
-  setReportFocus: (reportIds, focused) =>
-    set((s) => {
-      const ids = new Set(reportIds.filter((id) => s.reports.some((r) => r.id === id && !!r.focused !== focused)));
-      if (!ids.size) return {};
-      const entry = logEntry(s, focused ? "focused" : "unfocused");
-      return {
-        reports: s.reports.map((r) => (ids.has(r.id) ? { ...r, focused, log: [...(r.log ?? []), entry] } : r)),
-        activity: focused
-          ? [{ id: uid("ac"), at: entry.at, kind: "review", text: `${entry.adminName} added ${[...ids].join(", ")} to focus` }, ...s.activity]
-          : s.activity,
-      };
-    }),
-
   setPosition: (position) => set({ position }),
     }),
     {
@@ -349,31 +300,17 @@ export const useStore = create<Store>()(
       storage: createJSONStorage(() => localStorage),
       // Read in <Providers> after hydration so the server HTML and first client render agree.
       skipHydration: true,
-      // Only screen settings are saved in the browser. Who is signed in (role, user id) is never
-      // saved here, and neither are real accounts' names or emails: they come from the server each time.
+      // Only screen settings are saved in the browser. Who is signed in (role, id, name, email) is never
+      // saved here: it comes from the server each time.
       partialize: (s) => ({
-        users: s.users.filter((u) => !isRealAccount(u)),
         modeFilter: s.modeFilter,
         announcementsSeenAt: s.announcementsSeenAt,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<State>;
-        // Older versions saved real accounts and the role; ignore those. Saved users may also
-        // miss newer notification settings.
-        const saved = (p.users ?? []).filter((u) => !isRealAccount(u));
-        const users = (saved.length ? saved : current.users).map((u) => ({
-          ...u,
-          notifications: {
-            email: true,
-            whatsapp: false,
-            sms: false,
-            smartLocation: false,
-            ...(u.notifications as Partial<User["notifications"]>),
-          },
-        }));
+        // Older versions also saved people and the role in the browser. Those are ignored.
         return {
           ...current,
-          users,
           modeFilter: p.modeFilter?.length ? p.modeFilter : current.modeFilter,
           announcementsSeenAt: p.announcementsSeenAt ?? null,
         };
@@ -383,13 +320,6 @@ export const useStore = create<Store>()(
 );
 
 // ---------- Selectors & derived helpers ----------
-
-const adminName = (s: State) => s.users.find((u) => u.id === ADMIN_USER_ID)?.name ?? "Admin";
-
-/** Log line attributed to the signed-in admin. */
-function logEntry(s: State, action: ReportLogEntry["action"]): ReportLogEntry {
-  return { at: new Date().toISOString(), action, adminId: ADMIN_USER_ID, adminName: adminName(s) };
-}
 
 /** Activity feed wording for each posted roadblock change. */
 const POST_LOG: Record<PendingChange["kind"], (road: string) => string> = {
@@ -421,9 +351,6 @@ const GUEST_PREVIEW: User = {
 
 export const useCurrentUser = () =>
   useStore((s) => s.users.find((u) => u.id === s.sessionUserId) ?? GUEST_PREVIEW);
-
-/** Reports belong to this id (the demo citizen's id while signed out, for previews). */
-export const useSessionUserId = () => useStore((s) => s.sessionUserId ?? CURRENT_USER_ID);
 
 /** Roadblocks as they would look after the admin's queued (uncommitted) changes. */
 export function applyPending(roadblocks: Roadblock[], pending: PendingChange[]): Roadblock[] {

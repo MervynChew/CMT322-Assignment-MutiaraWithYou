@@ -12,7 +12,7 @@ export function reportSteps(report: Report): Step[] {
   const steps: Step[] = [
     { key: "submitted", label: "Submitted", icon: Send, state: "done", at: report.createdAt },
     { key: "pending", label: "Pending review", icon: Hourglass, state: report.viewed ? "done" : "current" },
-    { key: "viewed", label: "Viewed by admin", icon: Eye, state: report.viewed ? "done" : "upcoming", at: report.viewed ? lastOf("viewed") : undefined },
+    { key: "viewed", label: "Viewed by admin", icon: Eye, state: report.viewed ? "done" : "upcoming", at: report.viewedAt },
   ];
   if (report.focused) steps.push({ key: "important", label: "Marked important", icon: Star, state: "flag", at: lastOf("focused") });
   return steps;

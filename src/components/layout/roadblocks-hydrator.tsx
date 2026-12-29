@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import type { PastRoadblockFeed, RoadblockFeed } from "@/lib/types";
+import type { PastRoadblockFeed, ReportCountsFeed, RoadblockFeed } from "@/lib/types";
 import { useStore } from "@/store/useStore";
 
 /**
@@ -12,6 +12,14 @@ import { useStore } from "@/store/useStore";
 export function RoadblocksHydrator({ feed }: { feed: RoadblockFeed }) {
   useEffect(() => {
     useStore.getState().showRoadblocks(feed);
+  }, [feed]);
+  return null;
+}
+
+/** The same for the public number of reports of each roadblock. */
+export function ReportCountsHydrator({ feed }: { feed: ReportCountsFeed }) {
+  useEffect(() => {
+    useStore.getState().showReportCounts(feed);
   }, [feed]);
   return null;
 }

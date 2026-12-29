@@ -2,8 +2,14 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { RoadblocksSync } from "@/components/layout/roadblocks-sync";
 import { ReportsView } from "@/components/modules/user/reports-view";
+import { getMyReports } from "@/lib/data/reports";
 
 export const metadata: Metadata = { title: "Reports" };
+
+/** The form and "My reports", with the person's own reports read on the server from the database. */
+async function MyReports() {
+  return <ReportsView feed={await getMyReports()} />;
+}
 
 export default function ReportsPage() {
   return (
@@ -16,8 +22,14 @@ export default function ReportsPage() {
           File a report when a closure on the map doesn&apos;t match what you see on the road.
         </p>
       </div>
-      <Suspense>
-        <ReportsView />
+      <Suspense
+        fallback={
+          <p role="status" className="mx-auto max-w-2xl rounded-3xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
+            Loading your reports…
+          </p>
+        }
+      >
+        <MyReports />
       </Suspense>
     </main>
   );

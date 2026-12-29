@@ -6,8 +6,6 @@ import {
   CalendarClock,
   ClipboardList,
   Construction,
-  Eye,
-  FileWarning,
   Gauge,
   MapPinned,
   Megaphone,
@@ -24,8 +22,9 @@ import { FINISHED_PHASE, phaseText } from "@/lib/roadblock-phases";
 import { closureClock, formatShortDate, isOverdue, relativeTime } from "@/lib/time";
 import { TickingCountdown } from "@/components/shared/countdown";
 import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
-import type { ActivityItem } from "@/lib/types";
+import type { ActivityItem, ReportsFeed } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
+import { useReportReview } from "@/hooks/use-report-review";
 import { useStore } from "@/store/useStore";
 import { AdminPageHeader, Panel } from "./admin-shell";
 import { KpiCards } from "./kpi-cards";
@@ -36,8 +35,6 @@ const DAY = 86_400_000;
 const ACTIVITY_STYLE: Record<ActivityItem["kind"], { icon: typeof Activity; cls: string }> = {
   post: { icon: MapPinned, cls: "bg-blue-100 text-blue-700" },
   announcement: { icon: Megaphone, cls: "bg-indigo-100 text-indigo-700" },
-  review: { icon: Eye, cls: "bg-sky-100 text-sky-700" },
-  report: { icon: FileWarning, cls: "bg-amber-100 text-amber-700" },
 };
 
 function greeting(now: number | null) {
@@ -46,15 +43,18 @@ function greeting(now: number | null) {
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** `stationProgress` is the station panel: the page reads its data on the server and passes it in. */
-export function AdminDashboard({ stationProgress }: { stationProgress: React.ReactNode }) {
+/**
+ * `feed` is the citizen reports, null while the server reads them. `stationProgress` is the station
+ * panel. The page reads both on the server and passes them in.
+ */
+export function AdminDashboard({ feed, stationProgress }: { feed: ReportsFeed | null; stationProgress: React.ReactNode }) {
   const now = useMinuteNow();
   const roadblocks = useStore((s) => s.roadblocks);
   const status = useStore((s) => s.roadblocksStatus);
   /** The time, but only once the roadblocks have loaded: before that, no panel may say "none". */
   const ready = status === "ok" ? now : null;
   const waiting = status === "failed" ? "Can't be shown right now." : "Loading…";
-  const reports = useStore((s) => s.reports);
+  const { reports, waiting: reportsWaiting, review } = useReportReview(feed);
   const activity = useStore((s) => s.activity);
   const pendingCount = useStore((s) => s.pendingChanges.length + s.pendingAnnouncements.length);
 
@@ -96,12 +96,10 @@ export function AdminDashboard({ stationProgress }: { stationProgress: React.Rea
     : [];
 
   const hotspots = AREAS.map((a) => {
-    const rbs = roadblocks.filter((r) => r.areaId === a.id);
-    const ids = new Set(rbs.map((r) => r.id));
-    const areaReports = reports.filter((r) => ids.has(r.roadblockId));
+    const areaReports = reports.filter((r) => r.areaId === a.id);
     return {
       area: a,
-      active: rbs.filter((r) => r.status === "active").length,
+      active: roadblocks.filter((r) => r.areaId === a.id && r.status === "active").length,
       reports: areaReports.length,
       unviewed: areaReports.filter((r) => !r.viewed).length,
       subs: SUBSCRIBER_COUNTS[a.id] ?? 0,
@@ -140,7 +138,7 @@ export function AdminDashboard({ stationProgress }: { stationProgress: React.Rea
 
       <div className="space-y-5">
         <RoadblocksNotice />
-        <KpiCards />
+        <KpiCards reports={reports} reportsWaiting={reportsWaiting} review={review} />
 
         <div className="grid gap-5 lg:grid-cols-3">
           <Panel title="Closure status" icon={Construction}>
@@ -168,10 +166,10 @@ export function AdminDashboard({ stationProgress }: { stationProgress: React.Rea
 
           <Panel title="Reports by category" icon={Tags}>
             <p className="mb-4 text-3xl font-bold tabular-nums">
-              {reports.length}
+              {reportsWaiting ? "–" : reports.length}
               <span className="ml-1.5 text-sm font-medium text-slate-500">total reports</span>
             </p>
-            <HBarList data={byCategory} />
+            {reportsWaiting ? <p className="py-6 text-center text-sm text-slate-500">{reportsWaiting}</p> : <HBarList data={byCategory} />}
           </Panel>
 
           <Panel title="Roadblock progress" icon={Gauge}>
@@ -242,7 +240,7 @@ export function AdminDashboard({ stationProgress }: { stationProgress: React.Rea
 
           <Panel title="Recent activity" icon={Activity} bodyClassName="max-h-80 overflow-y-auto">
             {activity.length === 0 && (
-              <p className="py-6 text-center text-sm text-slate-500">Nothing yet. What you post or review in this browser tab shows here.</p>
+              <p className="py-6 text-center text-sm text-slate-500">Nothing yet. What you post in this browser tab shows here.</p>
             )}
             <ul className="space-y-3">
               {activity.slice(0, 12).map((a) => {
@@ -278,7 +276,7 @@ export function AdminDashboard({ stationProgress }: { stationProgress: React.Rea
               {hotspots.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="py-8 text-center text-slate-500">
-                    {ready ? "No area has an active closure or a report." : waiting}
+                    {ready ? (reportsWaiting ?? "No area has an active closure or a report.") : waiting}
                   </TableCell>
                 </TableRow>
               )}
@@ -286,7 +284,7 @@ export function AdminDashboard({ stationProgress }: { stationProgress: React.Rea
                 <TableRow key={h.area.id}>
                   <TableCell className="pl-5 font-medium">{h.area.name}</TableCell>
                   <TableCell className="text-right tabular-nums">{h.active}</TableCell>
-                  <TableCell className="text-right tabular-nums">{h.reports}</TableCell>
+                  <TableCell className="text-right tabular-nums">{reportsWaiting ? "–" : h.reports}</TableCell>
                   <TableCell className="text-right">
                     {h.unviewed ? (
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 tabular-nums">{h.unviewed}</span>

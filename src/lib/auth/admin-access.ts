@@ -50,6 +50,19 @@ export function stationEditorProblem(viewer: Viewer, access: AdminAccess): strin
   return adminOnlyProblem(viewer, access, "Only admins can update a station.");
 }
 
+/** Who may mark citizen reports as viewed and star them: the same rule as the map tools. */
+export function reportReviewerProblem(viewer: Viewer, access: AdminAccess): string | null {
+  return adminOnlyProblem(viewer, access, "Only admins can review reports.");
+}
+
+/**
+ * Who may ask for a photo of a report. A citizen may (the database then gives only their own), and an
+ * admin after two-step sign-in. Guests never.
+ */
+export function mayOpenReportPhotos(viewer: Viewer, access: AdminAccess): boolean {
+  return viewer.role === "public" || (viewer.role === "admin" && access === "ok");
+}
+
 function adminOnlyProblem(viewer: Viewer, access: AdminAccess, notAdmin: string): string | null {
   if (viewer.role === "guest") return "Your session has ended. Sign in again.";
   if (viewer.role !== "admin") return notAdmin;

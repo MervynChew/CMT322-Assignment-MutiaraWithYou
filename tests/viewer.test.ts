@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GUEST, syncViewerUser, toViewer } from "@/lib/auth/viewer";
-import type { User } from "@/lib/types";
+import { GUEST, toViewer, viewerUsers } from "@/lib/auth/viewer";
 
 const id = "aaaaaaaa-0000-4000-8000-000000000001";
 const claims = { sub: id, email: "aisyah@example.com" };
@@ -80,48 +79,31 @@ describe("toViewer", () => {
   });
 });
 
-describe("syncViewerUser", () => {
-  const seedUser: User = {
-    id: "u-aisyah",
-    name: "Seed Citizen",
-    email: "seed@example.com",
-    phone: "",
-    subscriptions: ["jelutong"],
-    notifications: { email: true, whatsapp: false, sms: false, smartLocation: false },
-  };
+describe("viewerUsers: who the screen knows", () => {
   const viewer = toViewer(claims, citizenRow);
 
-  test("a signed-in person who is new on this screen is added with their saved switches and areas", () => {
-    const users = syncViewerUser([seedUser], viewer);
-    expect(users).toHaveLength(2);
-    expect(users[1]).toEqual({
-      id,
-      name: "Aisyah Rahman",
-      email: "aisyah@example.com",
-      phone: "+60 12-345 6789",
-      subscriptions: ["jelutong", "bayan-baru"],
-      notifications: switches,
-    });
+  test("only the signed-in person, with their saved switches and areas", () => {
+    expect(viewerUsers(viewer)).toEqual([
+      {
+        id,
+        name: "Aisyah Rahman",
+        email: "aisyah@example.com",
+        phone: "+60 12-345 6789",
+        subscriptions: ["jelutong", "bayan-baru"],
+        notifications: switches,
+      },
+    ]);
   });
 
-  test("a known person gets the server's name, email, phone, switches and areas", () => {
-    // The screen still holds old switches and an old area; the database's saved ones must win.
-    const old: User = { ...seedUser, id, name: "Old Name", subscriptions: ["gelugor"] };
-    const [user] = syncViewerUser([old], viewer);
-    expect(user.name).toBe("Aisyah Rahman");
-    expect(user.phone).toBe("+60 12-345 6789");
-    expect(user.notifications).toEqual(switches);
-    expect(user.subscriptions).toEqual(["jelutong", "bayan-baru"]);
+  test("a guest: nobody, so nothing stays from the person before", () => {
+    expect(viewerUsers(GUEST)).toEqual([]);
   });
 
-  test("when someone else signs in, the previous person's account leaves the screen data", () => {
-    const previous: User = { ...seedUser, id: "bbbbbbbb-0000-4000-8000-000000000002", name: "Previous Person" };
-    const users = syncViewerUser([seedUser, previous], viewer);
-    expect(users.map((u) => u.id)).toEqual(["u-aisyah", id]);
-  });
-
-  test("after sign-out, real accounts leave the screen data and the sample users stay", () => {
-    const users = syncViewerUser(syncViewerUser([seedUser], viewer), GUEST);
-    expect(users).toEqual([seedUser]);
+  test("the list is a copy: changing a switch on the screen never changes the server's answer", () => {
+    const [user] = viewerUsers(viewer);
+    user.subscriptions.push("gelugor");
+    user.notifications.sms = !user.notifications.sms;
+    expect(viewerUsers(viewer)[0].subscriptions).toEqual(["jelutong", "bayan-baru"]);
+    expect(viewerUsers(viewer)[0].notifications).toEqual(switches);
   });
 });
