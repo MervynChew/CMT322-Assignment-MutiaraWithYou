@@ -152,23 +152,30 @@ function BigSwitch({ small, ...props }: React.ComponentProps<typeof Switch> & { 
 
 /* ---------- Header card ---------- */
 
-function ProfileHeader({ user, onEdit }: { user: User; onEdit: () => void }) {
+/** One number in the blue header card. */
+function Stat({ label, value, icon: Icon }: { label: string; value: React.ReactNode; icon: typeof MapPin }) {
+  return (
+    <div className="flex flex-col-reverse justify-end rounded-2xl bg-white/10 px-3 py-2.5 ring-1 ring-white/15 sm:px-4 sm:py-3">
+      <dt className="mt-0.5 flex items-start gap-1.5 text-xs leading-snug text-blue-100">
+        <Icon className="mt-px size-3.5 shrink-0 max-sm:hidden" /> {label}
+      </dt>
+      <dd className="text-xl font-bold tabular-nums sm:text-2xl">{value}</dd>
+    </div>
+  );
+}
+
+/** How many reports the person sent, counted by the database. A dash while it loads, or when it can't be read. */
+export function ReportsFiledStat({ count }: { count: number | null }) {
+  return <Stat label={count === 1 ? "Report filed" : "Reports filed"} value={count ?? "–"} icon={FileWarning} />;
+}
+
+function ProfileHeader({ user, reportsFiled, onEdit }: { user: User; reportsFiled: React.ReactNode; onEdit: () => void }) {
   const role = useStore((s) => s.role);
   // The checked login from our server; it carries the real sign-up date. Guests see no date.
   const viewer = useStore((s) => s.viewer);
   const memberSince = viewer && viewer.role !== "guest" ? viewer.memberSince : null;
-  const reports = useStore((s) => s.reports);
-  // Only this person's own reports: a new account starts at 0.
-  // Reports stay in this browser tab until FR-16 saves them in Supabase; then count them in the database.
-  const filed = reports.filter((r) => r.userId === user.id).length;
   const channels = [user.notifications.email, user.notifications.whatsapp && !!user.phone, user.notifications.sms && !!user.phone].filter(Boolean).length;
   const areas = user.notifications.smartLocation ? user.subscriptions.length : 0;
-
-  const stats = [
-    { label: areas === 1 ? "Area followed" : "Areas followed", value: areas, icon: MapPin },
-    { label: filed === 1 ? "Report filed" : "Reports filed", value: filed, icon: FileWarning },
-    { label: "Alert channels on", value: `${channels}/3`, icon: Bell },
-  ];
 
   return (
     <section className="relative overflow-hidden rounded-[28px] bg-linear-to-br from-blue-900 via-blue-700 to-sky-600 p-5 text-white shadow-lg shadow-blue-900/20 sm:p-7">
@@ -200,14 +207,9 @@ function ProfileHeader({ user, onEdit }: { user: User; onEdit: () => void }) {
       </div>
 
       <dl className="relative mt-5 grid grid-cols-3 gap-2 sm:mt-6 sm:gap-3">
-        {stats.map(({ label, value, icon: Icon }) => (
-          <div key={label} className="flex flex-col-reverse justify-end rounded-2xl bg-white/10 px-3 py-2.5 ring-1 ring-white/15 sm:px-4 sm:py-3">
-            <dt className="mt-0.5 flex items-start gap-1.5 text-xs leading-snug text-blue-100">
-              <Icon className="mt-px size-3.5 shrink-0 max-sm:hidden" /> {label}
-            </dt>
-            <dd className="text-xl font-bold tabular-nums sm:text-2xl">{value}</dd>
-          </div>
-        ))}
+        <Stat label={areas === 1 ? "Area followed" : "Areas followed"} value={areas} icon={MapPin} />
+        {reportsFiled}
+        <Stat label="Alert channels on" value={`${channels}/3`} icon={Bell} />
       </dl>
     </section>
   );
@@ -541,7 +543,7 @@ function EditDialog({ field, user, onClose }: { field: EditKey | null; user: Use
 
 /* ---------- Page ---------- */
 
-function ProfileContent() {
+function ProfileContent({ reportsFiled }: { reportsFiled: React.ReactNode }) {
   const user = useCurrentUser();
   const signOut = useSignOut();
   const [editing, setEditing] = useState<EditKey | null>(null);
@@ -549,7 +551,7 @@ function ProfileContent() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <ProfileHeader user={user} onEdit={() => setEditing("name")} />
+      <ProfileHeader user={user} reportsFiled={reportsFiled} onEdit={() => setEditing("name")} />
 
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <div className="space-y-6">
@@ -591,7 +593,7 @@ function ProfileContent() {
   );
 }
 
-export function ProfileView() {
+export function ProfileView({ reportsFiled }: { reportsFiled: React.ReactNode }) {
   return (
     <AuthGate
       title="Your profile is waiting"
@@ -602,15 +604,15 @@ export function ProfileView() {
         "Keep your report history in one place",
       ]}
     >
-      <ProfileForRole />
+      <ProfileForRole reportsFiled={reportsFiled} />
     </AuthGate>
   );
 }
 
 /** Admins have their own profile page, with one alert: an email for each new citizen report. */
-function ProfileForRole() {
+function ProfileForRole({ reportsFiled }: { reportsFiled: React.ReactNode }) {
   const role = useStore((s) => s.role);
-  return role === "admin" ? <AdminGoesElsewhere /> : <ProfileContent />;
+  return role === "admin" ? <AdminGoesElsewhere /> : <ProfileContent reportsFiled={reportsFiled} />;
 }
 
 function AdminGoesElsewhere() {

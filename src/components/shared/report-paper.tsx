@@ -1,10 +1,9 @@
-/* eslint-disable @next/next/no-img-element -- citizen photo object URLs */
-import { Eye, EyeOff, ImageIcon, LocateFixed, Star, StarOff } from "lucide-react";
+import { Eye, EyeOff, Star, StarOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AREAS, REPORT_CATEGORIES } from "@/lib/mock-data";
-import { formatDistance } from "@/lib/geo";
 import { formatDateTime } from "@/lib/time";
-import type { Report, ReportEntry, ReportLogEntry, Roadblock } from "@/lib/types";
+import type { Report, ReportAction, ReportEntry } from "@/lib/types";
+import { ReportPhoto } from "./report-photo";
 
 export const categoryLabel = (v: string) => REPORT_CATEGORIES.find((c) => c.value === v)?.label ?? v;
 
@@ -36,20 +35,13 @@ export function ReportSheet({
   report,
   entry,
   index,
-  roadblock,
-  reporter,
-  email,
 }: {
   report: Report;
   entry: ReportEntry;
   index: number;
-  roadblock?: Roadblock;
-  reporter: string;
-  email: string;
 }) {
-  const area = AREAS.find((a) => a.id === roadblock?.areaId);
+  const area = AREAS.find((a) => a.id === report.areaId);
   const continuation = index > 0;
-  const photos = entry.images.map((name, i) => ({ name, url: entry.imageUrls?.[i] }));
 
   return (
     <div className="relative">
@@ -90,16 +82,9 @@ export function ReportSheet({
           <div>
             <p className="text-sm font-semibold"><Num n="01" /> Location / Roadblock</p>
             <Filled>
-              {roadblock?.road ?? "Removed roadblock"}
+              {report.road}
               {area && <span className="ml-2 text-sm text-slate-500 not-italic">({area.name})</span>}
             </Filled>
-            {entry.distanceM !== undefined && (
-              <p className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                <LocateFixed className="size-3.5" />
-                Filed {formatDistance(entry.distanceM)} from the site
-                {entry.positionLabel && <span className="text-emerald-700/70">· {entry.positionLabel}</span>}
-              </p>
-            )}
           </div>
 
           <div className="grid gap-6 sm:grid-cols-2">
@@ -115,22 +100,13 @@ export function ReportSheet({
 
           <div>
             <p className="text-sm font-semibold"><Num n="04" /> Site photos</p>
-            {photos.length === 0 ? (
+            {entry.photos.length === 0 ? (
               <p className="mt-2 rounded-2xl border-2 border-dashed border-slate-200 px-4 py-5 text-center text-sm text-slate-400">No photos attached</p>
             ) : (
               <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {photos.map((p, i) => (
-                  <li key={i} className="overflow-hidden rounded-xl bg-white p-1.5 pb-2 shadow ring-1 ring-slate-200" style={{ rotate: `${(i % 2 ? 1 : -1) * 1.5}deg` }}>
-                    {p.url ? (
-                      <a href={p.url} target="_blank" rel="noreferrer">
-                        <img src={p.url} alt={p.name} className="aspect-square w-full rounded-lg object-cover" />
-                      </a>
-                    ) : (
-                      <div className="construction-stripes flex aspect-square w-full items-center justify-center rounded-lg opacity-80">
-                        <span className="rounded-full bg-white/90 p-2"><ImageIcon className="size-4 text-slate-600" /></span>
-                      </div>
-                    )}
-                    <p className="mt-1 truncate px-0.5 text-[10px] text-slate-500">{p.name}</p>
+                {entry.photos.map((address, i) => (
+                  <li key={address} className="overflow-hidden rounded-xl bg-white p-1.5 pb-2 shadow ring-1 ring-slate-200" style={{ rotate: `${(i % 2 ? 1 : -1) * 1.5}deg` }}>
+                    <ReportPhoto address={address} label={`Photo ${i + 1}`} />
                   </li>
                 ))}
               </ul>
@@ -152,9 +128,9 @@ export function ReportSheet({
         </div>
 
         <footer className="px-5 pt-2 pb-6 sm:px-8">
-          <p className="font-serif text-2xl text-blue-900 italic">{reporter}</p>
+          <p className="font-serif text-2xl text-blue-900 italic">{report.reporterName}</p>
           <div className="mt-1 border-t border-slate-400 pt-1 text-[11px] tracking-wider break-words text-slate-500 uppercase">
-            Reporter signature · {email} · signed {formatDateTime(entry.at)}
+            Reporter signature · {report.reporterEmail} · signed {formatDateTime(entry.at)}
           </div>
         </footer>
       </article>
@@ -162,7 +138,7 @@ export function ReportSheet({
   );
 }
 
-const LOG_META: Record<ReportLogEntry["action"], { label: string; icon: typeof Eye; cls: string }> = {
+const LOG_META: Record<ReportAction, { label: string; icon: typeof Eye; cls: string }> = {
   viewed: { label: "Viewed", icon: Eye, cls: "text-emerald-700" },
   unviewed: { label: "Back to pending", icon: EyeOff, cls: "text-slate-500" },
   focused: { label: "Added to focus", icon: Star, cls: "text-amber-600" },
@@ -175,9 +151,7 @@ const LOG_META: Record<ReportLogEntry["action"], { label: string; icon: typeof E
  * (staff names stay private).
  */
 export function HandlingLog({ report, audience }: { report: Report; audience: "admin" | "citizen" }) {
-  const log = (report.log ?? []).filter((l) => audience === "admin" || l.action === "viewed" || l.action === "unviewed");
-  const lastViewed = [...(report.log ?? [])].reverse().find((l) => l.action === "viewed");
-  const lastFocused = [...(report.log ?? [])].reverse().find((l) => l.action === "focused");
+  const log = report.log ?? [];
 
   return (
     <aside className="mx-auto max-w-xl rounded-2xl border border-dashed border-slate-300 bg-white/70 px-4 py-3 font-mono text-[11px] text-slate-600">
@@ -195,15 +169,13 @@ export function HandlingLog({ report, audience }: { report: Report; audience: "a
       {audience === "citizen" ? (
         <div className="mt-1.5 space-y-0.5">
           <p>
-            {report.viewed && lastViewed
-              ? `Viewed by the Mutiara Line operations team on ${formatDateTime(lastViewed.at)}.`
-              : report.viewed
-                ? "Viewed by the Mutiara Line operations team."
-                : "Pending review: an administrator hasn't opened this report yet."}
+            {report.viewedAt
+              ? `Viewed by the Mutiara Line operations team on ${formatDateTime(report.viewedAt)}.`
+              : "Pending review: an administrator hasn't opened this report yet."}
           </p>
           {report.focused && (
             <p className="text-amber-700">
-              ★ Marked important for follow-up{lastFocused ? ` on ${formatDateTime(lastFocused.at)}` : ""}.
+              ★ Marked important for follow-up{report.focusedAt ? ` on ${formatDateTime(report.focusedAt)}` : ""}.
             </p>
           )}
         </div>

@@ -33,9 +33,10 @@ export function RoadblockPanel({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const reports = useStore((s) => s.reports);
+  // Public: only how many, never who. null while we don't know, and then no number is shown.
+  const reportCounts = useStore((s) => s.reportCounts);
   const area = AREAS.find((a) => a.id === roadblock?.areaId);
-  const reportCount = roadblock ? reports.filter((r) => r.roadblockId === roadblock.id).length : 0;
+  const reportCount = roadblock && reportCounts ? (reportCounts[roadblock.id] ?? 0) : null;
   // The drawn detour is shown only while the roadblock is in force (not once the road has reopened).
   const detourRoute = roadblock && showsDetour(roadblock) ? roadblock.detourRoute : undefined;
 
@@ -182,7 +183,9 @@ export function RoadblockPanel({
           <div className="flex items-center justify-between rounded-2xl border border-dashed border-slate-300 p-3">
             <div>
               <p className="text-sm font-medium">Something looks wrong?</p>
-              <p className="text-xs text-slate-500">{reportCount} citizen report{reportCount === 1 ? "" : "s"} filed</p>
+              {reportCount !== null && (
+                <p className="text-xs text-slate-500">{reportCount} citizen report{reportCount === 1 ? "" : "s"} filed</p>
+              )}
             </div>
             <Button
               className="rounded-full bg-blue-700 hover:bg-blue-800"

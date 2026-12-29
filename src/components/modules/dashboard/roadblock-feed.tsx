@@ -23,7 +23,7 @@ export function RoadblockFeed() {
   const allRoadblocks = useStore((s) => s.roadblocks);
   const status = useStore((s) => s.roadblocksStatus);
   const roadblocks = useModeFilteredRoadblocks(allRoadblocks);
-  const reports = useStore((s) => s.reports);
+  const reportCounts = useStore((s) => s.reportCounts);
   const role = useStore((s) => s.role);
   const user = useCurrentUser();
   const now = useMinuteNow();
@@ -81,7 +81,7 @@ export function RoadblockFeed() {
       <div className="grid gap-4 md:grid-cols-2">
         {items.map((rb) => {
           const area = AREAS.find((a) => a.id === rb.areaId);
-          const reportCount = reports.filter((r) => r.roadblockId === rb.id).length;
+          const reportCount = reportCounts?.[rb.id] ?? 0;
           const overdue = now !== null && isOverdue(rb, now);
           return (
             <article
@@ -95,7 +95,6 @@ export function RoadblockFeed() {
                   <ClosureBadge roadblock={rb} className="shadow-sm" />
                 </div>
                 <ModeChips modes={effectiveModes(rb)} tone="glass" className="absolute bottom-3 left-3" />
-                {/* Reports are not in the database yet, so this only counts the ones sent from this browser tab. */}
                 {reportCount > 0 && (
                   <span className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
                     <FileText className="size-3" /> {reportCount} report{reportCount === 1 ? "" : "s"}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { RoadblocksSync } from "@/components/layout/roadblocks-sync";
+import { ReportCountsSync, RoadblocksSync } from "@/components/layout/roadblocks-sync";
 import { MapExplorer, MapSkeleton } from "@/components/modules/map/map-explorer";
 import { getStations } from "@/lib/data/stations";
 
@@ -15,6 +15,7 @@ export default function MapPage() {
   return (
     <main className="h-dvh">
       <RoadblocksSync />
+      <ReportCountsSync />
       {/* Reading the line, and useSearchParams (links like ?station=S11), need a Suspense boundary */}
       <Suspense fallback={<MapSkeleton />}>
         <MapWithLine />

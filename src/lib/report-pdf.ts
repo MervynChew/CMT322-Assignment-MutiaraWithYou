@@ -1,7 +1,7 @@
-import { AREAS, REPORT_CATEGORIES, reporterName } from "./mock-data";
-import { formatDistance } from "./geo";
+import type { jsPDF } from "jspdf";
+import { AREAS, REPORT_CATEGORIES } from "./mock-data";
 import { formatDateTime } from "./time";
-import type { Report, ReportLogEntry, Roadblock, User } from "./types";
+import type { Report, ReportAction } from "./types";
 
 /** Built-in PDF fonts only cover Latin-1, so swap typographic characters for plain ones. */
 function safe(text: string): string {
@@ -17,34 +17,25 @@ function safe(text: string): string {
 
 const categoryLabel = (v: string) => REPORT_CATEGORIES.find((c) => c.value === v)?.label ?? v;
 
-function reporterEmail(userId: string, users: User[]): string {
-  return users.find((u) => u.id === userId)?.email ?? "Not available";
-}
-
-const LOG_LABEL: Record<ReportLogEntry["action"], string> = {
+const LOG_LABEL: Record<ReportAction, string> = {
   viewed: "Viewed",
   unviewed: "Back to pending",
   focused: "Added to focus",
   unfocused: "Removed from focus",
 };
 
-/** Reads a (blob:) image URL into a data URL jsPDF can embed; null if it can't be loaded. */
-async function loadImage(url: string): Promise<{ data: string; w: number; h: number; type: "JPEG" | "PNG" } | null> {
+/** The largest size of a photo on paper, in points. Four of them fit next to each other. */
+const PHOTO_BOX = 120;
+
+/** Reads one photo of a report and how large to draw it, or null when it can't be loaded. */
+async function loadPhoto(doc: jsPDF, address: string): Promise<{ data: Uint8Array; w: number; h: number } | null> {
   try {
-    const blob = await (await fetch(url)).blob();
-    const data = await new Promise<string>((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result as string);
-      r.onerror = reject;
-      r.readAsDataURL(blob);
-    });
-    const dims = await new Promise<{ w: number; h: number }>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
-      img.onerror = reject;
-      img.src = data;
-    });
-    return { data, ...dims, type: blob.type.includes("png") ? "PNG" : "JPEG" };
+    const answer = await fetch(address);
+    if (!answer.ok) return null;
+    const data = new Uint8Array(await answer.arrayBuffer());
+    const { width, height } = doc.getImageProperties(data);
+    const scale = PHOTO_BOX / Math.max(width, height); // the long side fills the box, so the shape stays right
+    return { data, w: width * scale, h: height * scale };
   } catch {
     return null;
   }
@@ -53,7 +44,7 @@ async function loadImage(url: string): Promise<{ data: string; w: number; h: num
 /** Downloads the selected reports as one PDF: a summary page, then each report in full. */
 export async function exportReportsPdf(
   reports: Report[],
-  ctx: { roadblocks: Roadblock[]; users: User[]; exportedBy: string },
+  ctx: { exportedBy: string },
 ): Promise<string> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "pt", format: "a4" });
@@ -112,8 +103,8 @@ export async function exportReportsPdf(
     { label: "Report", x: M, w: 62 },
     { label: "Roadblock", x: M + 62, w: 150 },
     { label: "Category", x: M + 212, w: 120 },
-    { label: "Filed", x: M + 332, w: 90 },
-    { label: "Status", x: M + 422, w: 85 },
+    { label: "Filed", x: M + 332, w: 78 },
+    { label: "Status", x: M + 410, w: 97 }, // wide enough for "Pending review · Focus"
   ];
   doc.setFillColor(241, 245, 249);
   doc.rect(M, y, W - 2 * M, 20, "F");
@@ -125,10 +116,9 @@ export async function exportReportsPdf(
   doc.setFont("helvetica", "normal");
   for (const r of reports) {
     ensure(18);
-    const rb = ctx.roadblocks.find((x) => x.id === r.roadblockId);
     const cells = [
       r.id,
-      rb?.road ?? "Removed roadblock",
+      r.road,
       categoryLabel(r.entries[0].category),
       formatDateTime(r.createdAt),
       `${r.viewed ? "Viewed" : "Pending review"}${r.focused ? " · Focus" : ""}`,
@@ -148,8 +138,7 @@ export async function exportReportsPdf(
   for (const r of reports) {
     doc.addPage();
     y = M;
-    const rb = ctx.roadblocks.find((x) => x.id === r.roadblockId);
-    const area = AREAS.find((a) => a.id === rb?.areaId);
+    const area = AREAS.find((a) => a.id === r.areaId);
     const first = r.entries[0];
 
     doc.setFillColor(15, 23, 42);
@@ -160,19 +149,18 @@ export async function exportReportsPdf(
     doc.text(safe(`FORM MWY-R1 · ${r.id}`), M + 16, y + 22);
     doc.setFontSize(15);
     doc.setTextColor(255, 255, 255);
-    doc.text(safe(rb?.road ?? "Removed roadblock"), M + 16, y + 44, { maxWidth: W - 2 * M - 150 });
+    doc.text(safe(r.road), M + 16, y + 44, { maxWidth: W - 2 * M - 150 });
     doc.setFontSize(9);
     doc.text(safe(`${r.viewed ? "VIEWED" : "PENDING REVIEW"}${r.focused ? "  ·  FOCUS" : ""}`), W - M - 16, y + 22, { align: "right" });
     y += 82;
 
     const fields: [string, string][] = [
       ["Area", area?.name ?? "-"],
-      ["Reporter", reporterName(r.userId, ctx.users)],
-      ["Contact", reporterEmail(r.userId, ctx.users)],
+      ["Reporter", r.reporterName],
+      ["Contact", r.reporterEmail],
       ["Category", categoryLabel(first.category)],
       ["Filed", formatDateTime(r.createdAt)],
     ];
-    if (first.distanceM !== undefined) fields.push(["Distance at filing", `${formatDistance(first.distanceM)} from the pin`]);
     const colW = (W - 2 * M) / 2;
     fields.forEach(([k, v], i) => {
       const x = M + (i % 2) * colW;
@@ -193,27 +181,21 @@ export async function exportReportsPdf(
       write(i === 0 ? "Original report" : `Update #${i}`, { size: 12, bold: true, color: blue });
       write(`Received ${formatDateTime(e.at)} · observed ${formatDateTime(e.observedAt)} · ${categoryLabel(e.category)}`, { size: 9, color: slate, gap: 6 });
       write(e.note, { size: 11, gap: 6 });
-      if (e.images.length) {
-        write(`Photos: ${e.images.join(", ")}`, { size: 9, color: slate, gap: 4 });
-        const urls = e.imageUrls ?? [];
+      if (e.photos.length) {
+        const photos = await Promise.all(e.photos.map((address) => loadPhoto(doc, address)));
+        const rowH = Math.max(0, ...photos.map((photo) => photo?.h ?? 0));
+        ensure(rowH + 40); // keeps the heading and the photos on the same page
+        write(`Photos: ${photos.length}`, { size: 9, color: slate, gap: 4 });
         let x = M;
-        let rowH = 0;
-        for (const url of urls) {
-          const img = await loadImage(url);
-          if (!img) continue;
-          const w = 120;
-          const h = Math.min(120, (img.h / img.w) * w);
-          if (x + w > W - M) {
-            x = M;
-            y += rowH + 8;
-            rowH = 0;
-          }
-          ensure(h + 8);
-          doc.addImage(img.data, img.type, x, y, w, h);
-          x += w + 8;
-          rowH = Math.max(rowH, h);
+        for (const photo of photos) {
+          if (!photo) continue;
+          doc.addImage(photo.data, "JPEG", x, y, photo.w, photo.h);
+          x += photo.w + 8;
         }
         if (rowH) y += rowH + 8;
+        photos.forEach((photo, n) => {
+          if (!photo) write(`Photo ${n + 1} could not be loaded.`, { size: 9, color: slate });
+        });
       }
     }
 

@@ -188,10 +188,32 @@ describe("past roadblocks: only for admins", () => {
 });
 
 describe("no sample data is left", () => {
-  test("a fresh screen has no roadblocks, reports or activity", () => {
+  test("a fresh screen has no roadblocks, people or activity", () => {
     expect(first.roadblocks).toEqual([]);
     expect(first.archive).toEqual([]);
-    expect(first.reports).toEqual([]);
+    expect(first.users).toEqual([]);
     expect(first.activity).toEqual([]);
+  });
+
+  test("the store never holds citizen reports: they have names and emails, and come from the server for each visit", () => {
+    expect(Object.keys(first).filter((key) => /report/i.test(key)).sort()).toEqual(["reportCounts", "reportCountsReadAt", "showReportCounts"]);
+  });
+});
+
+describe("showReportCounts: how many reports each roadblock has", () => {
+  test("unknown until the numbers arrive, so the map never says '0 reports' by mistake", () => {
+    expect(state().reportCounts).toBeNull();
+    state().showReportCounts({ status: "failed", readAt: 1 });
+    expect(state().reportCounts).toBeNull();
+  });
+
+  test("a newer answer replaces an older one, never the other way", () => {
+    state().showReportCounts({ status: "ok", readAt: 2, counts: { a: 2 } });
+    state().showReportCounts({ status: "ok", readAt: 1, counts: { a: 1 } });
+    expect(state().reportCounts).toEqual({ a: 2 });
+    state().showReportCounts({ status: "failed", readAt: 3 });
+    expect(state().reportCounts).toEqual({ a: 2 }); // a little old is better than nothing
+    state().showReportCounts({ status: "ok", readAt: 4, counts: {} });
+    expect(state().reportCounts).toEqual({});
   });
 });

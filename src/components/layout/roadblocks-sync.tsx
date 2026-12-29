@@ -1,6 +1,7 @@
 import { Suspense } from "react";
+import { getReportCounts } from "@/lib/data/reports";
 import { getPastRoadblocks, getRoadblocks } from "@/lib/data/roadblocks";
-import { PastRoadblocksHydrator, RoadblocksHydrator } from "./roadblocks-hydrator";
+import { PastRoadblocksHydrator, ReportCountsHydrator, RoadblocksHydrator } from "./roadblocks-hydrator";
 
 async function LoadRoadblocks() {
   return <RoadblocksHydrator feed={await getRoadblocks()} />;
@@ -15,6 +16,22 @@ export function RoadblocksSync() {
   return (
     <Suspense fallback={null}>
       <LoadRoadblocks />
+    </Suspense>
+  );
+}
+
+async function LoadReportCounts() {
+  return <ReportCountsHydrator feed={await getReportCounts()} />;
+}
+
+/**
+ * The public number of reports of each roadblock, for the home page and the map. On its own, so the
+ * roadblocks never wait for it, and still show when only the numbers can't be read.
+ */
+export function ReportCountsSync() {
+  return (
+    <Suspense fallback={null}>
+      <LoadReportCounts />
     </Suspense>
   );
 }

@@ -1,4 +1,4 @@
-import type { LatLng, Place, ReportCategory, TravelMode, User } from "./types";
+import type { LatLng, Place, ReportCategory, TravelMode } from "./types";
 import { AREAS } from "./areas";
 
 /** Traffic a roadblock can affect, in display order. */
@@ -92,34 +92,3 @@ export const SUBSCRIBER_COUNTS: Record<string, number> = {
   "bayan-lepas": 1987,
   "batu-maung": 389,
 };
-
-export const CURRENT_USER_ID = "u-aisyah";
-export const ADMIN_USER_ID = "u-admin";
-
-/**
- * Two sample accounts, for the parts that are not real yet: the blurred preview behind "Sign in",
- * and the admin's name on report logs. Roadblocks and announcements come from the database.
- */
-export const SAMPLE_USERS: User[] = [
-  {
-    id: CURRENT_USER_ID,
-    name: "Aisyah Rahman",
-    email: "aisyah.rahman@gmail.com",
-    phone: "+60 12-345 6789",
-    subscriptions: ["bayan-lepas", "sungai-dua", "bayan-baru"],
-    notifications: { email: true, whatsapp: true, sms: false, smartLocation: true },
-  },
-  {
-    id: ADMIN_USER_ID,
-    name: "Ops Admin",
-    email: "ops.admin@mutiara.example",
-    phone: "+60 4-123 4567",
-    subscriptions: [],
-    notifications: { email: true, whatsapp: false, sms: false, smartLocation: false },
-  },
-];
-
-/** Display name for whoever filed a report, when this browser knows the account. */
-export function reporterName(userId: string, users: { id: string; name: string }[]): string {
-  return users.find((u) => u.id === userId)?.name ?? "Citizen";
-}

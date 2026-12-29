@@ -3,9 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { toast } from "sonner";
-import { History, MapPinned, Send, Stamp, X } from "lucide-react";
+import { History, LoaderCircle, MapPinned, Send, Stamp, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -20,26 +19,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useReportPhotos } from "@/hooks/use-report-photos";
 import { cn } from "@/lib/utils";
+import { submitReport, type SubmitReportResult } from "@/lib/actions/reports";
 import { AREAS, REPORT_CATEGORIES } from "@/lib/mock-data";
+import { OFFLINE } from "@/lib/switch-saver";
 import { formatDateTime } from "@/lib/time";
-import type { ReportCategory } from "@/lib/types";
-import { useCurrentUser, useSessionUserId, useStore } from "@/store/useStore";
-import { ImageDropzone, type UploadedImage } from "./image-dropzone";
-
-const schema = z.object({
-  roadblockId: z.string().min(1, "Choose the roadblock you are reporting."),
-  observedAt: z.string().min(1, "When did you observe this?"),
-  category: z.enum(["inaccurate-status", "wrong-period", "safety-hazard", "congestion", "other"], {
-    error: "Pick a category.",
-  }),
-  description: z
-    .string()
-    .trim()
-    .min(15, "Please describe the issue in at least 15 characters.")
-    .max(500, "Keep it under 500 characters."),
-});
-type FormValues = z.infer<typeof schema>;
+import type { Report } from "@/lib/types";
+import { MAX_UPDATES, reportFormData, reportSchema, updatesLeft, type ReportFormValues, type ReportInput } from "@/lib/validation/report";
+import { useCurrentUser, useStore } from "@/store/useStore";
+import { ImageDropzone } from "./image-dropzone";
 
 /** "2026-10-29T14:05" for datetime-local inputs, in local time. */
 function toLocalInput(d: Date) {
@@ -66,32 +55,32 @@ export type ReportPrefill = {
 };
 
 export function ReportForm({
+  reports,
   prefill,
   onSubmitted,
 }: {
+  /** The person's own reports, to see if one about this roadblock is still open. */
+  reports: Report[];
   prefill?: ReportPrefill | null;
   onSubmitted: () => void;
 }) {
   const initialRoadblockId = prefill?.roadblockId;
   const roadblocks = useStore((s) => s.roadblocks);
-  const reports = useStore((s) => s.reports);
-  const createReport = useStore((s) => s.createReport);
-  const appendToReport = useStore((s) => s.appendToReport);
   const user = useCurrentUser();
-  const me = useSessionUserId();
-  const [images, setImages] = useState<UploadedImage[]>([]);
 
   const reportable = roadblocks.filter((r) => r.status !== "completed");
 
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
+  const form = useForm<ReportFormValues, unknown, ReportInput>({
+    resolver: zodResolver(reportSchema),
     defaultValues: {
       roadblockId: initialRoadblockId && reportable.some((r) => r.id === initialRoadblockId) ? initialRoadblockId : "",
       observedAt: prefill?.observedAt ? toLocalInput(new Date(prefill.observedAt)) : "",
       category: undefined,
-      description: "",
+      note: "",
     },
   });
+  const { photos, preparing, problem: photoProblem, add: addPhotos, remove: removePhoto, clear: clearPhotos } = useReportPhotos();
+  const sending = form.formState.isSubmitting;
   // A note above the form saying what was filled in; shown again for each new link.
   const [notice, setNotice] = useState<ReportPrefill | null>(prefill ?? null);
   const [noticeKey, setNoticeKey] = useState(prefill?.key);
@@ -112,30 +101,35 @@ export function ReportForm({
 
   const roadblockId = useWatch({ control: form.control, name: "roadblockId" });
 
-  /** Rule: one active report per roadblock — while it is pending review, new details are added to it as an update. */
+  /**
+   * Rule: one active report per roadblock — while it is pending review, new details are added to it as an update.
+   * This only chooses the words on the form; the database decides it when the report is sent.
+   */
   const openReport = useMemo(
-    () => reports.find((r) => r.userId === me && r.roadblockId === roadblockId && !r.viewed),
-    [reports, roadblockId, me],
+    () => reports.find((r) => r.roadblockId === roadblockId && !r.viewed),
+    [reports, roadblockId],
   );
 
-  function onSubmit(values: FormValues) {
-    const entry = {
-      note: values.description,
-      category: values.category as ReportCategory,
-      observedAt: new Date(values.observedAt).toISOString(),
-      images: images.map((i) => i.name),
-      // Kept (not revoked) so admins can see the photos when reviewing this session.
-      imageUrls: images.map((i) => i.url),
-    };
-    if (openReport) {
-      appendToReport(openReport.id, entry);
-      toast.success(`Update added to ${openReport.id}`, { description: "You can follow it under My reports." });
-    } else {
-      const id = createReport(values.roadblockId, entry);
-      toast.success(`Report ${id} submitted`, { description: "We'll notify you once an admin reviews it." });
+  /** The open report already has all its updates: the text can't be sent until an admin has reviewed it. */
+  const full = !!openReport && updatesLeft(openReport) === 0;
+
+  async function onSubmit(values: ReportInput) {
+    let result: SubmitReportResult;
+    try {
+      result = await submitReport(reportFormData(values, photos.map((photo) => photo.blob)));
+    } catch {
+      result = { ok: false, message: OFFLINE };
     }
-    setImages([]);
-    form.reset({ roadblockId: values.roadblockId, observedAt: "", category: undefined, description: "" });
+    // Nothing was saved: the text and the photos stay in the form.
+    if (!result.ok) {
+      toast.error(result.message);
+      return;
+    }
+    toast.success(result.update ? `Update added to ${result.id}` : `Report ${result.id} submitted`, {
+      description: "You can follow it under My reports.",
+    });
+    form.reset({ roadblockId: values.roadblockId, observedAt: "", category: undefined, note: "" });
+    clearPhotos();
     onSubmitted();
   }
 
@@ -213,8 +207,9 @@ export function ReportForm({
               <History />
               <AlertTitle>Report {openReport.id} is still pending review</AlertTitle>
               <AlertDescription className="text-amber-800">
-                You can have one active report per roadblock, so this will be added to {openReport.id} as an update
-                instead of opening a new report.
+                {full
+                  ? `It already has ${MAX_UPDATES} updates, which is the most a report can get. Please wait until an admin reviews it.`
+                  : `You can have one active report per roadblock, so this will be added to ${openReport.id} as an update instead of opening a new report.`}
                 <ol className="mt-2 space-y-1 border-l-2 border-amber-300 pl-3 text-xs">
                   {openReport.entries.map((e, i) => (
                     <li key={i}>
@@ -309,28 +304,29 @@ export function ReportForm({
             </div>
 
             {/* 04 Photos */}
-            <Field>
-              <FieldLabel className="text-sm font-semibold">
+            <Field data-invalid={!!photoProblem}>
+              <FieldLabel htmlFor="photos" className="text-sm font-semibold">
                 <Num n="04" /> Site photos <span className="font-normal text-slate-400">(optional)</span>
               </FieldLabel>
-              <ImageDropzone value={images} onChange={setImages} />
+              <ImageDropzone id="photos" photos={photos} preparing={preparing} disabled={sending} onAdd={addPhotos} onRemove={removePhoto} />
+              {photoProblem && <FieldError>{photoProblem}</FieldError>}
             </Field>
 
             {/* 05 Description */}
-            <Field data-invalid={!!errors.description}>
-              <FieldLabel htmlFor="description" className="text-sm font-semibold">
+            <Field data-invalid={!!errors.note}>
+              <FieldLabel htmlFor="note" className="text-sm font-semibold">
                 <Num n="05" /> {openReport ? "Additional details" : "Description"}
               </FieldLabel>
               <Textarea
-                id="description"
+                id="note"
                 rows={5}
-                aria-invalid={!!errors.description}
+                aria-invalid={!!errors.note}
                 placeholder="Describe what you observed…"
                 className="paper-lines min-h-40 resize-none rounded-xl border-slate-200 bg-transparent px-3 py-[6px] text-[15px] leading-8 shadow-none focus-visible:ring-blue-500/30"
-                {...form.register("description")}
+                {...form.register("note")}
               />
               <FieldDescription>Be specific: time, lane, signage, and what differs from the app.</FieldDescription>
-              <FieldError errors={[errors.description]} />
+              <FieldError errors={[errors.note]} />
             </Field>
           </FieldGroup>
         </div>
@@ -352,10 +348,10 @@ export function ReportForm({
           <Button
             type="submit"
             size="lg"
-            disabled={form.formState.isSubmitting}
+            disabled={sending || preparing > 0 || full}
             className="h-12 rounded-full bg-blue-700 px-6 text-base shadow-lg shadow-blue-800/25 hover:bg-blue-800"
           >
-            {openReport ? <Stamp /> : <Send />}
+            {sending ? <LoaderCircle className="animate-spin" /> : openReport ? <Stamp /> : <Send />}
             {openReport ? `Add update to ${openReport.id}` : "Submit report"}
           </Button>
         </footer>

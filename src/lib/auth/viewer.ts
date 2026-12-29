@@ -35,26 +35,21 @@ export function toViewer(claims: unknown, profileRow: unknown): Viewer {
   };
 }
 
-/** Real Supabase accounts have UUID ids; the sample users in mock-data have short ids like "u-aisyah". */
-export const isRealAccount = (user: Pick<User, "id">) => z.uuid().safeParse(user.id).success;
-
 /**
- * Updates the screen's list of users for whoever is signed in now.
- * The server's name, email, phone, notification switches and followed areas win (they are saved in
- * the database).
- * Any other real account is dropped, so the next person on this browser never sees it.
+ * The screen's list of users: only whoever is signed in now, with the name, email, phone, switches and
+ * followed areas that the server read from the database. So the next person on this browser never sees
+ * someone else's account.
  */
-export function syncViewerUser(users: User[], viewer: Viewer): User[] {
-  const kept = users.filter((u) => !isRealAccount(u) || (viewer.role !== "guest" && u.id === viewer.id));
-  if (viewer.role === "guest") return kept;
-
-  const saved = {
-    name: viewer.name,
-    email: viewer.email,
-    phone: viewer.phone,
-    notifications: { ...viewer.notifications },
-    subscriptions: [...viewer.followedAreas],
-  };
-  if (kept.some((u) => u.id === viewer.id)) return kept.map((u) => (u.id === viewer.id ? { ...u, ...saved } : u));
-  return [...kept, { id: viewer.id, ...saved }];
+export function viewerUsers(viewer: Viewer): User[] {
+  if (viewer.role === "guest") return [];
+  return [
+    {
+      id: viewer.id,
+      name: viewer.name,
+      email: viewer.email,
+      phone: viewer.phone,
+      notifications: { ...viewer.notifications },
+      subscriptions: [...viewer.followedAreas],
+    },
+  ];
 }

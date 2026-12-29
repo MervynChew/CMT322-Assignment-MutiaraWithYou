@@ -8,7 +8,6 @@ import {
   Clock,
   Eye,
   EyeOff,
-  LocateFixed,
   Mail,
   MapPin,
   MapPinned,
@@ -20,17 +19,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { ClosureBadge, StatusBadge } from "@/components/shared/status-badges";
 import { cn } from "@/lib/utils";
-import { AREAS, reporterName } from "@/lib/mock-data";
-import { formatDistance } from "@/lib/geo";
+import { AREAS } from "@/lib/mock-data";
 import { formatDateTime, isOverdue, relativeTime } from "@/lib/time";
 import type { ArchivedRoadblock, Report, Roadblock } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
+import type { ReviewReports } from "@/hooks/use-report-review";
+import { reviewProblem } from "@/lib/report-review";
 import { findRoadblock, useStore } from "@/store/useStore";
 import { categoryLabel, HandlingLog, ReportSheet } from "@/components/shared/report-paper";
-
-function reporterEmail(userId: string, users: { id: string; email: string }[]) {
-  return users.find((u) => u.id === userId)?.email ?? "Not available";
-}
 
 /* ---------- Summary frame ---------- */
 
@@ -38,35 +34,31 @@ function SummaryFrame({
   report,
   roadblock,
   past,
-  email,
   siblings,
+  review,
   onOpen,
 }: {
   report: Report;
   roadblock?: Roadblock;
   /** Set when the roadblock has since come off the public map. */
   past?: ArchivedRoadblock;
-  email: string;
   siblings: Report[];
+  review: ReviewReports;
   onOpen: (id: string) => void;
 }) {
   const now = useMinuteNow();
-  const users = useStore((s) => s.users);
-  const reporter = reporterName(report.userId, users);
-  const setReportViewed = useStore((s) => s.setReportViewed);
-  const setReportFocus = useStore((s) => s.setReportFocus);
-  const area = AREAS.find((a) => a.id === roadblock?.areaId);
+  const area = AREAS.find((a) => a.id === report.areaId);
   const first = report.entries[0];
   const latest = report.entries[report.entries.length - 1];
+  const starProblem = reviewProblem(report, report.focused ? "unfocused" : "focused");
+  const statusProblem = reviewProblem(report, report.viewed ? "unviewed" : "viewed");
 
   const rows: { icon: typeof Clock; label: string; value: React.ReactNode }[] = [
-    { icon: UserRound, label: "Reporter", value: reporter },
-    { icon: Mail, label: "Contact", value: email },
+    { icon: UserRound, label: "Reporter", value: report.reporterName },
+    { icon: Mail, label: "Contact", value: report.reporterEmail },
     { icon: Tag, label: "Category", value: categoryLabel(first.category) },
     { icon: Clock, label: "Filed", value: `${formatDateTime(report.createdAt)}${now ? ` · ${relativeTime(report.createdAt, now)}` : ""}` },
     { icon: Clock, label: "Last update", value: formatDateTime(latest.at) },
-    // Only older reports recorded where they were filed from.
-    ...(first.distanceM !== undefined ? [{ icon: LocateFixed, label: "Distance at filing", value: `${formatDistance(first.distanceM)} from pin` }] : []),
   ];
 
   return (
@@ -74,7 +66,7 @@ function SummaryFrame({
       <div className="overflow-hidden rounded-3xl border border-slate-200/70 bg-white shadow-sm">
         <div className="bg-linear-to-br from-blue-950 to-blue-800 p-5 text-white">
           <p className="font-mono text-xs text-blue-300">{report.id}</p>
-          <h2 className="mt-1 text-lg leading-snug font-semibold">{roadblock?.road ?? "Removed roadblock"}</h2>
+          <h2 className="mt-1 text-lg leading-snug font-semibold">{report.road}</h2>
           <p className="flex items-center gap-1 text-sm text-slate-300">
             <MapPin className="size-3.5" /> {area?.name ?? "—"}
           </p>
@@ -112,21 +104,25 @@ function SummaryFrame({
         <div className="grid grid-cols-2 gap-2 border-t border-slate-100 p-4">
           <Button
             className={cn(
-              "col-span-2 h-10 rounded-full",
+              "col-span-2 h-10 rounded-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
               report.focused
                 ? "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
                 : "bg-amber-400 text-amber-950 hover:bg-amber-300",
             )}
-            onClick={() => setReportFocus([report.id], !report.focused)}
+            onClick={() => review([report.id], report.focused ? "unfocused" : "focused")}
             aria-pressed={!!report.focused}
+            aria-disabled={!!starProblem}
+            title={starProblem ?? undefined}
           >
             <Star className={cn(report.focused && "fill-current")} />
             {report.focused ? "In focus · remove" : "Add to focus"}
           </Button>
           <Button
-            className={cn("h-10 rounded-full", !report.viewed && "bg-blue-700 hover:bg-blue-800")}
+            className={cn("h-10 rounded-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50", !report.viewed && "bg-blue-700 hover:bg-blue-800")}
             variant={report.viewed ? "outline" : "default"}
-            onClick={() => setReportViewed(report.id, !report.viewed)}
+            aria-disabled={!!statusProblem}
+            title={statusProblem ?? undefined}
+            onClick={() => review([report.id], report.viewed ? "unviewed" : "viewed")}
           >
             {report.viewed ? <EyeOff /> : <Eye />}
             {report.viewed ? "Mark pending" : "Mark viewed"}
@@ -164,7 +160,7 @@ function SummaryFrame({
               <li key={s.id}>
                 <button type="button" onClick={() => onOpen(s.id)} className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm hover:bg-slate-50">
                   <span className="font-mono text-xs text-blue-700">{s.id}</span>
-                  <span className="min-w-0 flex-1 truncate text-slate-600">{reporterName(s.userId, users)}</span>
+                  <span className="min-w-0 flex-1 truncate text-slate-600">{s.reporterName}</span>
                   {s.focused && <Star className="size-3 fill-amber-400 text-amber-400" />}
                   <span className={cn("size-2 rounded-full", s.viewed ? "bg-emerald-500" : "bg-amber-400")} />
                 </button>
@@ -178,27 +174,32 @@ function SummaryFrame({
 }
 
 export function ReportReviewDetail({
+  reports,
+  waiting,
+  review,
   reportId,
   onBack,
   onOpen,
   orderedIds,
 }: {
+  reports: Report[];
+  /** Why the reports are not here (yet), or null. */
+  waiting: string | null;
+  review: ReviewReports;
   reportId: string;
   onBack: () => void;
   onOpen: (id: string) => void;
   /** Report order of the list the admin came from, for prev/next. */
   orderedIds: string[];
 }) {
-  const reports = useStore((s) => s.reports);
   const report = reports.find((r) => r.id === reportId);
   const roadblock = useStore((s) => findRoadblock(s, report?.roadblockId));
   const past = useStore((s) => s.archive.find((a) => a.roadblock.id === report?.roadblockId));
-  const users = useStore((s) => s.users);
 
   if (!report) {
     return (
       <div className="rounded-3xl bg-white p-10 text-center shadow-sm">
-        <p className="text-slate-600">Report {reportId} was not found.</p>
+        <p role="status" className="text-slate-600">{waiting ?? `Report ${reportId} was not found.`}</p>
         <Button variant="outline" className="mt-4 rounded-full" onClick={onBack}>
           <ArrowLeft /> Back to all reports
         </Button>
@@ -206,8 +207,6 @@ export function ReportReviewDetail({
     );
   }
 
-  const reporter = reporterName(report.userId, users);
-  const email = reporterEmail(report.userId, users);
   const siblings = reports.filter((r) => r.roadblockId === report.roadblockId && r.id !== report.id);
   const idx = orderedIds.indexOf(report.id);
   const prev = idx > 0 ? orderedIds[idx - 1] : null;
@@ -231,13 +230,13 @@ export function ReportReviewDetail({
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start">
-        <SummaryFrame report={report} roadblock={roadblock} past={past} email={email} siblings={siblings} onOpen={onOpen} />
+        <SummaryFrame report={report} roadblock={roadblock} past={past} siblings={siblings} review={review} onOpen={onOpen} />
         <div className="space-y-8">
           <p className="text-xs font-semibold tracking-widest text-blue-800/70 uppercase">
             Submitted form{report.entries.length > 1 ? ` · ${report.entries.length - 1} continuation sheet${report.entries.length > 2 ? "s" : ""}` : ""}
           </p>
           {report.entries.map((e, i) => (
-            <ReportSheet key={i} report={report} entry={e} index={i} roadblock={roadblock} reporter={reporter} email={email} />
+            <ReportSheet key={i} report={report} entry={e} index={i} />
           ))}
           <HandlingLog report={report} audience="admin" />
         </div>
