@@ -1,10 +1,10 @@
 /**
- * Malaysian mobile numbers. We keep a phone only for WhatsApp and SMS alerts, so landlines
+ * Malaysian mobile numbers. We keep a phone only for WhatsApp alerts, so landlines
  * (03-, 04-, ...) are refused: they cannot get either.
  *
  * People type numbers in many ways ("012-345 6789", "+60 12-345 6789", "6012 3456789").
  * We count only the digits, check them, and save one standard form, "+60123456789"
- * (the international format that WhatsApp and SMS services need).
+ * (the international format that WhatsApp needs).
  * On screen we show it as "+6012-345 6789".
  */
 

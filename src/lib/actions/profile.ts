@@ -51,7 +51,7 @@ export async function updateProfile(input: unknown): Promise<ProfileResult> {
   }
 
   // 3. Save. The row is the signed-in person's own id, never one from the browser. Removing the phone
-  //    also turns WhatsApp and SMS off in the same save (see toProfileRow). In the database, Row Level
+  //    also turns WhatsApp off in the same save (see toProfileRow). In the database, Row Level
   //    Security allows a person to change only their own row, and never their role.
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -70,15 +70,15 @@ export async function updateProfile(input: unknown): Promise<ProfileResult> {
   return { ok: true, name: data.full_name, phone: data.phone ?? "" };
 }
 
-/** On success: all four switches, as the database now holds them. */
+/** On success: all the switches, as the database now holds them. */
 export type NotificationResult = { ok: true; notifications: Notifications } | { ok: false; error: string };
 
 const SETTING_NOT_SAVED = { ok: false, error: "We couldn't save that setting. Try again." } as const;
 
 /**
- * Saves one notification switch (Email, WhatsApp, SMS or Smart location) for the signed-in person.
- * Nothing is sent yet (FR-15). When sending is built, it must still check the phone number and the
- * role at sending time, because the database itself does not stop these switches being on.
+ * Saves one notification switch (Email, WhatsApp or Smart location) for the signed-in person.
+ * Emails are sent (src/lib/email/send.ts); WhatsApp is not built yet (FR-15). The switches and the
+ * role are checked once more at the moment of sending, in the database (take_alert_emails).
  */
 export async function updateNotification(input: unknown): Promise<NotificationResult> {
   // 1. Who is asking? The same check as for name and phone: a guest is refused, and an admin
@@ -89,11 +89,11 @@ export async function updateNotification(input: unknown): Promise<NotificationRe
   // profileEditor has already refused guests; this line only tells TypeScript so.
   if (viewer.role === "guest") return SETTING_NOT_SAVED;
 
-  // 2. Only the four switch names and true/false are accepted, so no other column can be reached.
+  // 2. Only the three switch names and true/false are accepted, so no other column can be reached.
   const parsed = notificationChangeSchema.safeParse(input);
   if (!parsed.success) return SETTING_NOT_SAVED;
 
-  // 3. May this switch go on? Admins get email only; WhatsApp and SMS need a phone number.
+  // 3. May this switch go on? Admins get email only; WhatsApp needs a phone number.
   //    The role and phone come from the database on this request, never from the browser.
   const problem = notificationChangeProblem(parsed.data, viewer);
   if (problem) return { ok: false, error: problem };

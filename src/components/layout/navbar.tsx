@@ -287,11 +287,11 @@ function useScrolled() {
 }
 
 /**
- * Top bar: logo and tabs on the left, announcements and account on the right.
- * `announcements` is the announcements button, read on the server by the root layout
- * (a client component like this one cannot read the database).
+ * Top bar: logo and tabs on the left, announcements, alerts and account on the right.
+ * `announcements` is the announcements button and `alerts` the bell of a citizen. The root layout reads
+ * both on the server (a client component like this one cannot read the database).
  */
-export function Navbar({ announcements }: { announcements: React.ReactNode }) {
+export function Navbar({ announcements, alerts }: { announcements: React.ReactNode; alerts: React.ReactNode }) {
   const { pathname, admin, tabs, pick } = useNav();
   const activeKey = `${admin}|${tabs.find((t) => t.active)?.href ?? ""}`;
   const { listRef, pillRef } = useSlidingPill(activeKey);
@@ -379,6 +379,7 @@ export function Navbar({ announcements }: { announcements: React.ReactNode }) {
         <div className="ml-auto flex items-center gap-2">
           {/* Large screens show announcements beside the home page; everywhere else they open from here. */}
           {!admin && <div className={cn("contents", home && "lg:hidden")}>{announcements}</div>}
+          {alerts}
           <AccountButton admin={admin} />
         </div>
       </nav>

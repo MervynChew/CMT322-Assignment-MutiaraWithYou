@@ -16,7 +16,6 @@ import {
   Mail,
   MapPin,
   MessageCircle,
-  MessageSquareText,
   Pencil,
   Phone,
   Radar,
@@ -174,7 +173,7 @@ function ProfileHeader({ user, reportsFiled, onEdit }: { user: User; reportsFile
   // The checked login from our server; it carries the real sign-up date. Guests see no date.
   const viewer = useStore((s) => s.viewer);
   const memberSince = viewer && viewer.role !== "guest" ? viewer.memberSince : null;
-  const channels = [user.notifications.email, user.notifications.whatsapp && !!user.phone, user.notifications.sms && !!user.phone].filter(Boolean).length;
+  const channels = [user.notifications.email, user.notifications.whatsapp && !!user.phone].filter(Boolean).length;
   const areas = user.notifications.smartLocation ? user.subscriptions.length : 0;
 
   return (
@@ -209,7 +208,7 @@ function ProfileHeader({ user, reportsFiled, onEdit }: { user: User; reportsFile
       <dl className="relative mt-5 grid grid-cols-3 gap-2 sm:mt-6 sm:gap-3">
         <Stat label={areas === 1 ? "Area followed" : "Areas followed"} value={areas} icon={MapPin} />
         {reportsFiled}
-        <Stat label="Alert channels on" value={`${channels}/3`} icon={Bell} />
+        <Stat label="Alert channels on" value={`${channels}/2`} icon={Bell} />
       </dl>
     </section>
   );
@@ -227,7 +226,7 @@ function SmartLocations({ user }: { user: User }) {
   const [removing, setRemoving] = useState(false);
 
   return (
-    <Group title="Areas you follow" description="Get alerts when closures in these areas change.">
+    <Group title="Areas you follow" description="Get alerts for announcements about these areas.">
       <Row
         icon={Radar}
         tone={on ? "blue" : "slate"}
@@ -349,27 +348,8 @@ function Notifications({ user, onAddPhone }: { user: User; onAddPhone: () => voi
   const n = user.notifications;
   const hasPhone = !!user.phone;
 
-  const phoneChannel = (key: "whatsapp" | "sms", name: string) => {
-    if (!hasPhone)
-      return (
-        <Button variant="outline" size="sm" className="shrink-0 rounded-full" onClick={onAddPhone}>
-          Add phone
-        </Button>
-      );
-    return (
-      <BigSwitch
-        id={`sw-${key}`}
-        checked={n[key]}
-        onCheckedChange={async (v) => {
-          // The server checks again that a phone number is saved. No message is sent yet (FR-15).
-          if (await saveNotification(key, v)) toast(v ? `${name} alerts on` : `${name} alerts off`);
-        }}
-      />
-    );
-  };
-
   return (
-    <Group title="Notifications" description="Choose how we tell you about new announcements. Your choice is saved now; sending starts later.">
+    <Group title="Notifications" description="How we send you the alerts for your areas. Smart location alerts must be on. WhatsApp messages start later.">
       <Row
         icon={Mail}
         tone={n.email ? "blue" : "slate"}
@@ -384,15 +364,22 @@ function Notifications({ user, onAddPhone }: { user: User; onAddPhone: () => voi
         title="WhatsApp"
         subtitle={hasPhone ? formatPhone(user.phone) : "Add a phone number to get WhatsApp messages"}
         htmlFor={hasPhone ? "sw-whatsapp" : undefined}
-        trailing={phoneChannel("whatsapp", "WhatsApp")}
-      />
-      <Row
-        icon={MessageSquareText}
-        tone={n.sms && hasPhone ? "indigo" : "slate"}
-        title="SMS"
-        subtitle={hasPhone ? `Text messages to ${formatPhone(user.phone)}` : "Add a phone number to get text messages"}
-        htmlFor={hasPhone ? "sw-sms" : undefined}
-        trailing={phoneChannel("sms", "SMS")}
+        trailing={
+          hasPhone ? (
+            <BigSwitch
+              id="sw-whatsapp"
+              checked={n.whatsapp}
+              onCheckedChange={async (v) => {
+                // The server checks again that a phone number is saved. No message is sent yet (FR-15).
+                if (await saveNotification("whatsapp", v)) toast(v ? "WhatsApp alerts on" : "WhatsApp alerts off");
+              }}
+            />
+          ) : (
+            <Button variant="outline" size="sm" className="shrink-0 rounded-full" onClick={onAddPhone}>
+              Add phone
+            </Button>
+          )
+        }
       />
     </Group>
   );
@@ -457,7 +444,7 @@ const EDIT_META: Record<EditKey, { label: string; type: string; hint: string }> 
   phone: {
     label: "Phone number",
     type: "tel",
-    hint: "Used for WhatsApp and SMS alerts, if you turn them on. Leave it blank to remove it.",
+    hint: "Used for WhatsApp alerts, if you turn them on. Leave it blank to remove it.",
   },
 };
 
@@ -600,7 +587,7 @@ export function ProfileView({ reportsFiled }: { reportsFiled: React.ReactNode })
       description="Sign in to manage your account, area alerts and location."
       perks={[
         "Follow the areas you travel through",
-        "Get announcements by email, WhatsApp or SMS",
+        "Get announcements by email",
         "Keep your report history in one place",
       ]}
     >

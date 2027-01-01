@@ -1,16 +1,24 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
+import { AlertsMenu } from "@/components/layout/alerts-menu";
 import { AnnouncementsMenu } from "@/components/layout/announcements-menu";
 import { MobileTabBar, Navbar } from "@/components/layout/navbar";
 import { Providers } from "@/components/layout/providers";
 import { ViewerSync } from "@/components/layout/viewer-sync";
+import { getMyAlerts } from "@/lib/data/alerts";
 import { getAnnouncements } from "@/lib/data/announcements";
 import "./globals.css";
 
 /** The navbar's announcements button, with the list read on the server. */
 async function NavbarAnnouncements() {
   return <AnnouncementsMenu feed={await getAnnouncements()} />;
+}
+
+/** The bell with this citizen's own alerts. Guests and admins get none. The key starts a fresh bell for each person. */
+async function NavbarAlerts() {
+  const feed = await getMyAlerts();
+  return feed && <AlertsMenu key={feed.userId} feed={feed} />;
 }
 
 const geistSans = Geist({
@@ -85,6 +93,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             announcements={
               <Suspense fallback={<AnnouncementsMenu feed={null} />}>
                 <NavbarAnnouncements />
+              </Suspense>
+            }
+            // Private: it reads the login cookie, so it waits inside its own Suspense and is never cached.
+            alerts={
+              <Suspense fallback={null}>
+                <NavbarAlerts />
               </Suspense>
             }
           />

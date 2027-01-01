@@ -1,11 +1,13 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { announcementEditorProblem } from "@/lib/auth/admin-access";
 import { getAdminCheck } from "@/lib/data/admin";
 import { ANNOUNCEMENT_PDF_BUCKET, ANNOUNCEMENTS_TAG } from "@/lib/data/announcement-feed";
 import { ROADBLOCKS_TAG, STALE_CHANGE, staleChangeMessage, toChangePayload } from "@/lib/data/roadblock-feed";
+import { sendAlertEmails } from "@/lib/email/send";
 import { closedDays, matchProblem, type PostedRoadblock } from "@/lib/post-match";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -126,6 +128,8 @@ export async function createAnnouncement(form: FormData): Promise<AnnouncementRe
 
   // 4. Clear the cached list, so every page shows the new announcement now.
   updateTag(ANNOUNCEMENTS_TAG);
+  // 5. Send the emails after this answer, so the admin does not wait for the mail server.
+  after(sendAlertEmails);
   return { ok: true };
 }
 
@@ -176,6 +180,7 @@ export async function updateAnnouncement(id: string, form: FormData): Promise<An
 
   if (pdf || removePdf) await removePdfs(supabase, [current.pdf_path]);
   updateTag(ANNOUNCEMENTS_TAG);
+  after(sendAlertEmails);
   return { ok: true };
 }
 
@@ -304,5 +309,7 @@ export async function publishPost(form: FormData): Promise<PostResult> {
   // Clear both cached lists, so every page shows the post now.
   updateTag(ANNOUNCEMENTS_TAG);
   updateTag(ROADBLOCKS_TAG);
+  // Only an announcement tells people something. A post with only roadblock changes sends nothing.
+  if (post.items.length > 0) after(sendAlertEmails);
   return { ok: true, published: post.items.length, roadblocks: roadblocks.changes.length };
 }
