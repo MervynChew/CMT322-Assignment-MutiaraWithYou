@@ -68,7 +68,7 @@ describe("alertKey and unreadAlerts: the number on the bell", () => {
 });
 
 describe("whyNoAlerts: what an empty bell tells the person", () => {
-  const switches = (smartLocation: boolean): Notifications => ({ email: true, whatsapp: false, smartLocation });
+  const switches = (smartLocation: boolean): Notifications => ({ email: true, smartLocation });
 
   test("smart location is off: say that first, also when areas are saved", () => {
     expect(whyNoAlerts({ notifications: switches(false), subscriptions: ["jelutong"] })).toBe("off");
