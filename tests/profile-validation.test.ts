@@ -63,7 +63,7 @@ describe("toProfileRow: the database columns to change", () => {
     expect(Object.keys(toProfileRow({ name: "Aisyah" }))).toEqual(["full_name"]);
   });
 
-  test("removing the phone also turns WhatsApp and SMS off, in the same save", () => {
+  test("removing the phone also turns the old WhatsApp and SMS columns off, in the same save", () => {
     expect(toProfileRow({ phone: null })).toEqual({ phone: null, notify_whatsapp: false, notify_sms: false });
   });
 

@@ -15,7 +15,6 @@ import {
   LogOut,
   Mail,
   MapPin,
-  MessageCircle,
   Pencil,
   Phone,
   Radar,
@@ -71,12 +70,11 @@ function Group({ title, description, children }: { title: string; description?: 
   );
 }
 
-type Tone = "blue" | "sky" | "emerald" | "green" | "indigo" | "amber" | "rose" | "slate";
+type Tone = "blue" | "sky" | "emerald" | "indigo" | "amber" | "rose" | "slate";
 const TONE: Record<Tone, string> = {
   blue: "bg-blue-50 text-blue-700",
   sky: "bg-sky-50 text-sky-700",
   emerald: "bg-emerald-50 text-emerald-700",
-  green: "bg-green-50 text-green-700",
   indigo: "bg-indigo-50 text-indigo-700",
   amber: "bg-amber-50 text-amber-700",
   rose: "bg-rose-50 text-rose-600",
@@ -173,7 +171,6 @@ function ProfileHeader({ user, reportsFiled, onEdit }: { user: User; reportsFile
   // The checked login from our server; it carries the real sign-up date. Guests see no date.
   const viewer = useStore((s) => s.viewer);
   const memberSince = viewer && viewer.role !== "guest" ? viewer.memberSince : null;
-  const channels = [user.notifications.email, user.notifications.whatsapp && !!user.phone].filter(Boolean).length;
   const areas = user.notifications.smartLocation ? user.subscriptions.length : 0;
 
   return (
@@ -208,7 +205,7 @@ function ProfileHeader({ user, reportsFiled, onEdit }: { user: User; reportsFile
       <dl className="relative mt-5 grid grid-cols-3 gap-2 sm:mt-6 sm:gap-3">
         <Stat label={areas === 1 ? "Area followed" : "Areas followed"} value={areas} icon={MapPin} />
         {reportsFiled}
-        <Stat label="Alert channels on" value={`${channels}/2`} icon={Bell} />
+        <Stat label="Email alerts" value={user.notifications.email ? "On" : "Off"} icon={Bell} />
       </dl>
     </section>
   );
@@ -341,45 +338,21 @@ function RemoveAreasDialog({ user, open, onClose }: { user: User; open: boolean;
   );
 }
 
-/* ---------- Notification channels ---------- */
+/* ---------- Notifications ---------- */
 
-function Notifications({ user, onAddPhone }: { user: User; onAddPhone: () => void }) {
+function Notifications({ user }: { user: User }) {
   const saveNotification = useSaveNotification();
-  const n = user.notifications;
-  const hasPhone = !!user.phone;
+  const on = user.notifications.email;
 
   return (
-    <Group title="Notifications" description="How we send you the alerts for your areas. Smart location alerts must be on. WhatsApp messages start later.">
+    <Group title="Notifications" description="How we send you the alerts for your areas. Smart location alerts must be on.">
       <Row
         icon={Mail}
-        tone={n.email ? "blue" : "slate"}
+        tone={on ? "blue" : "slate"}
         title="Email"
         subtitle={user.email}
         htmlFor="sw-email"
-        trailing={<BigSwitch id="sw-email" checked={n.email} onCheckedChange={(v) => void saveNotification("email", v)} />}
-      />
-      <Row
-        icon={MessageCircle}
-        tone={n.whatsapp && hasPhone ? "green" : "slate"}
-        title="WhatsApp"
-        subtitle={hasPhone ? formatPhone(user.phone) : "Add a phone number to get WhatsApp messages"}
-        htmlFor={hasPhone ? "sw-whatsapp" : undefined}
-        trailing={
-          hasPhone ? (
-            <BigSwitch
-              id="sw-whatsapp"
-              checked={n.whatsapp}
-              onCheckedChange={async (v) => {
-                // The server checks again that a phone number is saved. No message is sent yet (FR-15).
-                if (await saveNotification("whatsapp", v)) toast(v ? "WhatsApp alerts on" : "WhatsApp alerts off");
-              }}
-            />
-          ) : (
-            <Button variant="outline" size="sm" className="shrink-0 rounded-full" onClick={onAddPhone}>
-              Add phone
-            </Button>
-          )
-        }
+        trailing={<BigSwitch id="sw-email" checked={on} onCheckedChange={(v) => void saveNotification("email", v)} />}
       />
     </Group>
   );
@@ -444,7 +417,7 @@ const EDIT_META: Record<EditKey, { label: string; type: string; hint: string }> 
   phone: {
     label: "Phone number",
     type: "tel",
-    hint: "Used for WhatsApp alerts, if you turn them on. Leave it blank to remove it.",
+    hint: "This is optional. Leave it blank to remove it.",
   },
 };
 
@@ -555,7 +528,7 @@ function ProfileContent({ reportsFiled }: { reportsFiled: React.ReactNode }) {
             <Row icon={KeyRound} tone="indigo" title="Password" subtitle="Change your password" onClick={() => setChangingPassword(true)} />
           </Group>
 
-          <Notifications user={user} onAddPhone={() => setEditing("phone")} />
+          <Notifications user={user} />
           <DeviceLocation />
           <Group title="More">
             <Row icon={Info} tone="blue" title="About Mutiara with you" subtitle="Live Mutiara LRT closures, detours and alerts for Penang" />

@@ -346,7 +346,7 @@ const GUEST_PREVIEW: User = {
   email: "you@gmail.com",
   phone: "+60 12-000 0000",
   subscriptions: ["bayan-baru", "sungai-nibong"],
-  notifications: { email: true, whatsapp: true, smartLocation: true },
+  notifications: { email: true, smartLocation: true },
 };
 
 export const useCurrentUser = () =>

@@ -16,7 +16,7 @@ describe("toMalaysianMobile: reads a Malaysian mobile number however it is typed
   });
 
   test.each([
-    ["03-1234 5678", "a KL landline (no SMS or WhatsApp)"],
+    ["03-1234 5678", "a KL landline"],
     ["04-123 4567", "a Penang landline"],
     ["012345678", "only 9 digits"],
     ["0123456789012", "13 digits"],

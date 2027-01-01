@@ -256,12 +256,10 @@ export type User = {
   notifications: Notifications;
 };
 
-/** Notification switches, saved in profiles. Emails about announcements are sent; WhatsApp is not built yet (FR-15). */
+/** Notification switches, saved in profiles (FR-15). */
 export type Notifications = {
   /** Citizens: announcement emails. Admins: an email for each new citizen report. */
   email: boolean;
-  /** Citizens only: announcements on WhatsApp. Needs a phone number; removing the phone turns it off. */
-  whatsapp: boolean;
   /** Citizens only: alerts for the areas they follow. Only the on/off choice: a location is never saved. */
   smartLocation: boolean;
 };

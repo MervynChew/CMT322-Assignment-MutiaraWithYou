@@ -255,8 +255,7 @@ Supporting packages (pulled in by shadcn components)
   - One global store: src/store/useStore.ts.
   - It acts as the app's client-side "database" and session:
         - signed-in user and role (public / admin)
-        - users and notification settings (email, WhatsApp, SMS, smart
-          location)
+        - users and notification settings (email, smart location)
         - roadblocks with closure segments, radius and travel modes
         - public reports and their review history
         - announcements and the admin's queue of pending changes
