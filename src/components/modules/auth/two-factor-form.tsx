@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ArrowRight, LoaderCircle, LogOut, ShieldCheck } from "lucide-react";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { verifyTwoFactorCode } from "@/lib/actions/two-factor";
+import { destinationFor } from "@/lib/auth/redirect";
 import { cn } from "@/lib/utils";
 import { totpCodeSchema } from "@/lib/validation/two-factor";
 import { FormAlert } from "./form-alert";
@@ -49,6 +50,7 @@ export function TwoFactorSignOut() {
 /** Signing in, step 2: the code from the authenticator app the admin already set up. */
 export function TwoFactorForm() {
   const router = useRouter();
+  const params = useSearchParams();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,7 @@ export function TwoFactorForm() {
         return setError(result.error);
       }
       toast.success("Signed in to the ops console");
-      router.replace("/admin");
+      router.replace(destinationFor("admin", params.get("next")));
     } catch {
       setError(OFFLINE);
     } finally {

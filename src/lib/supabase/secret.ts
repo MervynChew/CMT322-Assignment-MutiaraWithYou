@@ -4,7 +4,7 @@ import { readSupabaseEnv, withTimeout } from "./config";
 
 /**
  * A Supabase client with the secret key. That key skips every database rule (Row Level Security), so:
- * - only src/lib/email/send.ts may use it, to call the two functions of the email waiting list;
+ * - only src/lib/email/send.ts may use it, to call the functions of the two email waiting lists;
  * - never use it to answer a visitor. For that, use createClient() from ./server.ts, which has only
  *   the rights of the signed-in person.
  * "server-only" makes the build fail if this file ever gets into code for the browser.

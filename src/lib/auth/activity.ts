@@ -16,8 +16,8 @@ export function shouldPing(now: number, lastPing: number | null): boolean {
 }
 
 /** /sign-in?reason=idle&next=<the page they were on>, so they come back to it after signing in. */
-export function idleSignInPath(pathname: string): string {
+export function idleSignInPath(pathname: string, search = ""): string {
   const params = new URLSearchParams({ reason: "idle" });
-  if (pathname !== "/sign-in" && pathname !== "/sign-up") params.set("next", pathname);
+  if (pathname !== "/sign-in" && pathname !== "/sign-up") params.set("next", pathname + search);
   return `/sign-in?${params}`;
 }
