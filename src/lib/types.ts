@@ -209,6 +209,12 @@ export type ReportCounts = Record<string, number>;
 /** The numbers as the server read them. `readAt`: see RoadblockFeed. */
 export type ReportCountsFeed = { readAt: number } & ({ status: "ok"; counts: ReportCounts } | { status: "failed" });
 
+/** How many people get alerts about each area (by area id), and how many people that is. Only numbers, never who. */
+export type FollowerCounts = { people: number; byArea: Record<string, number> };
+
+/** The follower numbers as the server read them for an admin, or the database could not be reached. */
+export type FollowersFeed = { status: "ok"; counts: FollowerCounts } | { status: "failed" };
+
 /** A public notice, saved in public.announcements (see src/lib/data/announcement-feed.ts). */
 export type Announcement = {
   id: string;

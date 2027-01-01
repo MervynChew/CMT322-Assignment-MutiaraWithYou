@@ -17,12 +17,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { AREAS, REPORT_CATEGORIES, SUBSCRIBER_COUNTS } from "@/lib/mock-data";
+import { AREAS, REPORT_CATEGORIES } from "@/lib/mock-data";
 import { FINISHED_PHASE, phaseText } from "@/lib/roadblock-phases";
 import { closureClock, formatShortDate, isOverdue, relativeTime } from "@/lib/time";
 import { TickingCountdown } from "@/components/shared/countdown";
 import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
-import type { ActivityItem, ReportsFeed } from "@/lib/types";
+import type { ActivityItem, FollowersFeed, ReportsFeed } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useReportReview } from "@/hooks/use-report-review";
 import { useStore } from "@/store/useStore";
@@ -44,10 +44,19 @@ function greeting(now: number | null) {
 }
 
 /**
- * `feed` is the citizen reports, null while the server reads them. `stationProgress` is the station
- * panel. The page reads both on the server and passes them in.
+ * `feed` is the citizen reports and `followers` is how many people follow each area, both null while
+ * the server reads them. `stationProgress` is the station panel. The page reads all three on the
+ * server and passes them in.
  */
-export function AdminDashboard({ feed, stationProgress }: { feed: ReportsFeed | null; stationProgress: React.ReactNode }) {
+export function AdminDashboard({
+  feed,
+  followers,
+  stationProgress,
+}: {
+  feed: ReportsFeed | null;
+  followers: FollowersFeed | null;
+  stationProgress: React.ReactNode;
+}) {
   const now = useMinuteNow();
   const roadblocks = useStore((s) => s.roadblocks);
   const status = useStore((s) => s.roadblocksStatus);
@@ -102,7 +111,8 @@ export function AdminDashboard({ feed, stationProgress }: { feed: ReportsFeed | 
       active: roadblocks.filter((r) => r.areaId === a.id && r.status === "active").length,
       reports: areaReports.length,
       unviewed: areaReports.filter((r) => !r.viewed).length,
-      subs: SUBSCRIBER_COUNTS[a.id] ?? 0,
+      // null = not here (yet). Then the table shows "–", never a 0 that nobody counted.
+      subs: followers?.status === "ok" ? followers.counts.byArea[a.id] : null,
     };
   })
     .filter((h) => h.active || h.reports)
@@ -138,7 +148,7 @@ export function AdminDashboard({ feed, stationProgress }: { feed: ReportsFeed | 
 
       <div className="space-y-5">
         <RoadblocksNotice />
-        <KpiCards reports={reports} reportsWaiting={reportsWaiting} review={review} />
+        <KpiCards reports={reports} reportsWaiting={reportsWaiting} review={review} followers={followers} />
 
         <div className="grid gap-5 lg:grid-cols-3">
           <Panel title="Closure status" icon={Construction}>
@@ -292,7 +302,7 @@ export function AdminDashboard({ feed, stationProgress }: { feed: ReportsFeed | 
                       <span className="text-xs text-slate-400">—</span>
                     )}
                   </TableCell>
-                  <TableCell className="pr-5 text-right tabular-nums">{h.subs.toLocaleString("en-MY")}</TableCell>
+                  <TableCell className="pr-5 text-right tabular-nums">{h.subs === null ? "–" : h.subs.toLocaleString("en-MY")}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

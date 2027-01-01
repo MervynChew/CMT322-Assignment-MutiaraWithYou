@@ -78,17 +78,3 @@ export const SITE_IMAGES = [
   "https://images.unsplash.com/photo-1517089596392-fb9a9033e05b?w=900&q=70&auto=format&fit=crop",
   "https://images.unsplash.com/photo-1581094794329-c8112a89af12?w=900&q=70&auto=format&fit=crop",
 ];
-
-export const SUBSCRIBER_COUNTS: Record<string, number> = {
-  butterworth: 412,
-  "george-town": 1288,
-  macallum: 534,
-  jelutong: 903,
-  gelugor: 761,
-  "sungai-dua": 655,
-  "sungai-nibong": 842,
-  queensbay: 1104,
-  "bayan-baru": 1530,
-  "bayan-lepas": 1987,
-  "batu-maung": 389,
-};

@@ -9,9 +9,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/shared/status-badges";
 import { cn } from "@/lib/utils";
-import { AREAS, REPORT_CATEGORIES, SUBSCRIBER_COUNTS } from "@/lib/mock-data";
+import { followerBars } from "@/lib/data/follower-feed";
+import { REPORT_CATEGORIES } from "@/lib/mock-data";
 import { formatDate, formatDateTime, isOverdue, isSameDay } from "@/lib/time";
-import type { Report } from "@/lib/types";
+import type { FollowersFeed, Report } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import type { ReviewReports } from "@/hooks/use-report-review";
 import { useStore } from "@/store/useStore";
@@ -72,11 +73,14 @@ export function KpiCards({
   reports,
   reportsWaiting,
   review,
+  followers,
 }: {
   reports: Report[];
   /** Why the reports are not here (yet), or null. Before that, no card may show a number of reports. */
   reportsWaiting: string | null;
   review: ReviewReports;
+  /** How many people follow each area, or null while the server reads it. */
+  followers: FollowersFeed | null;
 }) {
   const router = useRouter();
   const now = useMinuteNow();
@@ -97,10 +101,9 @@ export function KpiCards({
   const notViewed = reports.filter((r) => !r.viewed);
   const overdue = ready ? roadblocks.filter((r) => isOverdue(r, ready)) : [];
 
-  const subs: BarDatum[] = AREAS.map((a) => ({ label: a.name, value: SUBSCRIBER_COUNTS[a.id] ?? 0 })).sort(
-    (a, b) => b.value - a.value,
-  );
-  const totalSubs = subs.reduce((s, d) => s + d.value, 0);
+  /** The follower numbers, or null: then the card says why, and shows no number. */
+  const subs = followers?.status === "ok" ? { people: followers.counts.people, bars: followerBars(followers.counts) } : null;
+  const subsWaiting = followers ? "Can't be shown right now" : "Loading…";
 
   const trend = useMemo<Record<Range, BarDatum[]>>(() => {
     if (!now) return { weekly: [], monthly: [] };
@@ -169,11 +172,12 @@ export function KpiCards({
           {reportsWaiting ? <p className="text-xs text-slate-500">{reportsWaiting}</p> : <BarChart data={trend[range]} height={90} />}
         </KpiCard>
 
-        <KpiCard title="Active subscriptions by location" icon={BellRing} accent="bg-blue-50 text-blue-700" onOpen={() => setOpen("subs")} className="sm:col-span-2 xl:col-span-3">
+        <KpiCard title="Active subscriptions by location" icon={BellRing} accent="bg-blue-50 text-blue-700" onOpen={() => subs && setOpen("subs")} className="sm:col-span-2 xl:col-span-3">
           <p className="mb-3 text-sm text-slate-500">
-            <b className="text-2xl text-slate-900 tabular-nums">{totalSubs.toLocaleString("en-MY")}</b> subscribers · top 4 areas
+            <b className="text-2xl text-slate-900 tabular-nums">{subs ? subs.people.toLocaleString("en-MY") : "–"}</b> subscriber{subs?.people === 1 ? "" : "s"}
+            {!!subs?.people && " · top 4 areas"}
           </p>
-          <HBarList data={subs} limit={4} max={subs[0].value} />
+          {subs?.people ? <HBarList data={subs.bars} limit={4} /> : <p className="text-xs text-slate-500">{subs ? "Nobody follows an area yet." : subsWaiting}</p>}
         </KpiCard>
       </div>
 
@@ -263,13 +267,15 @@ export function KpiCards({
             </>
           )}
 
-          {open === "subs" && (
+          {open === "subs" && subs && (
             <>
               <DialogHeader>
                 <DialogTitle className="text-xl">Active subscriptions by location</DialogTitle>
-                <DialogDescription>{totalSubs.toLocaleString("en-MY")} subscribers receiving closure alerts.</DialogDescription>
+                <DialogDescription>
+                  {subs.people.toLocaleString("en-MY")} {subs.people === 1 ? "person gets" : "people get"} alerts. One person can follow several areas. People who switched their alerts off are not counted.
+                </DialogDescription>
               </DialogHeader>
-              <HBarList data={subs} />
+              <HBarList data={subs.bars} />
             </>
           )}
 
