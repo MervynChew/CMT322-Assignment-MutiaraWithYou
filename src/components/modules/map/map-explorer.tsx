@@ -450,7 +450,9 @@ export function MapExplorer({ stationFeed }: { stationFeed: StationFeed }) {
   );
 
   return (
-    <div className="mu-map-full relative h-dvh w-full overflow-hidden">
+    // isolate: the high layer numbers of the cards below count only inside the map, so the panels and
+    // pop-ups of the navbar always open on top of them.
+    <div className="mu-map-full relative isolate h-dvh w-full overflow-hidden">
       <LiveMap
         lrt={lrt}
         roadblocks={roadblocks}

@@ -1,32 +1,53 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, ChevronRight, CloudOff, MapPin, Megaphone } from "lucide-react";
+import { CalendarDays, ChevronRight, CloudOff, MapPin, Megaphone, type LucideIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { areaText } from "@/lib/areas";
 import { cn } from "@/lib/utils";
-import { formatShortDate, relativeTime } from "@/lib/time";
+import { formatShortDate, relativeTime, periodText } from "@/lib/time";
 import type { Announcement, AnnouncementFeed } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
-import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
+import { AnnouncementDialog, PRIORITY } from "@/components/shared/announcement-dialog";
 import { PdfChip } from "@/components/shared/pdf-chip";
 
 /** The list, once the server has read it; null while it is still loading. */
 export const feedItems = (feed: AnnouncementFeed | null): Announcement[] => (feed?.status === "ok" ? feed.announcements : []);
 
-/** Gradient header shared by the sidebar and the navbar panel. The count shows once the list has loaded. */
-export function AnnouncementsHeader({ count, className }: { count?: number; className?: string }) {
+/** Blue header of a list panel: the announcements, and the alerts in the navbar. `children` go on the right. */
+export function PanelHeader({
+  icon: Icon,
+  title,
+  subtitle,
+  className,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  subtitle: string;
+  className?: string;
+  children?: React.ReactNode;
+}) {
   return (
     <div className={cn("flex items-center gap-3 bg-linear-to-r from-blue-800 to-blue-600 p-5 text-white", className)}>
-      <span className="flex size-10 items-center justify-center rounded-2xl bg-white/15">
-        <Megaphone className="size-5" />
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white/15">
+        <Icon className="size-5" />
       </span>
       <div>
-        <h2 className="font-semibold">Announcements</h2>
-        <p className="text-xs text-blue-100">Official updates from Mutiara Line Ops</p>
+        <h2 className="font-semibold">{title}</h2>
+        <p className="text-xs text-blue-100">{subtitle}</p>
       </div>
-      {count !== undefined && <span className="ml-auto rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">{count}</span>}
+      {children}
     </div>
+  );
+}
+
+/** Header shared by the sidebar and the navbar panel. The count shows once the list has loaded. */
+export function AnnouncementsHeader({ count, className }: { count?: number; className?: string }) {
+  return (
+    <PanelHeader icon={Megaphone} title="Announcements" subtitle="Official updates from Mutiara Line Ops" className={className}>
+      {count !== undefined && <span className="ml-auto rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">{count}</span>}
+    </PanelHeader>
   );
 }
 

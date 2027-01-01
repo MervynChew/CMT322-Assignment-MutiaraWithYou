@@ -22,7 +22,8 @@ type ProfileRow = { full_name?: string; phone?: string | null; notify_whatsapp?:
 
 /**
  * The `profiles` columns to change. A field that was not sent is left out, so it stays as it is.
- * Removing the phone also turns WhatsApp and SMS off in the same save: they need a number.
+ * Removing the phone also turns WhatsApp off in the same save: it needs a number. The old SMS switch
+ * is not on screen any more, but a database rule still refuses "SMS on, no phone", so it goes off too.
  */
 export function toProfileRow(change: ProfileUpdate): ProfileRow {
   const row: ProfileRow = {};

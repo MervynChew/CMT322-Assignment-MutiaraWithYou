@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, CalendarDays, Download, ExternalLink, FileText, MapPin, Megaphone, UserRound } from "lucide-react";
+import { ArrowLeft, CalendarDays, Download, ExternalLink, FileText, MapPin, Megaphone, PencilLine, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { areaText } from "@/lib/areas";
 import { cn } from "@/lib/utils";
-import { formatDate, formatDateTime, formatShortDate } from "@/lib/time";
+import { formatDateTime, periodText } from "@/lib/time";
 import type { Announcement } from "@/lib/types";
 
 export const PRIORITY: Record<Announcement["priority"], { label: string; dot: string; chip: string; band: string }> = {
@@ -14,11 +14,6 @@ export const PRIORITY: Record<Announcement["priority"], { label: string; dot: st
   important: { label: "Important", dot: "bg-amber-500", chip: "bg-amber-50 text-amber-800", band: "from-amber-500 to-orange-500" },
   info: { label: "Info", dot: "bg-blue-500", chip: "bg-blue-50 text-blue-800", band: "from-blue-800 to-blue-600" },
 };
-
-export function periodText(a: Pick<Announcement, "periodStart" | "periodEnd">) {
-  if (!a.periodStart) return null;
-  return a.periodEnd ? `${formatShortDate(a.periodStart)} – ${formatDate(a.periodEnd)}` : `From ${formatDate(a.periodStart)}`;
-}
 
 /** One short fact in the announcement: a small label with its value under it. */
 function Fact({ icon: Icon, label, className, children }: { icon: typeof MapPin; label: string; className?: string; children: React.ReactNode }) {
@@ -35,9 +30,12 @@ function Fact({ icon: Icon, label, className, children }: { icon: typeof MapPin;
 /** Announcement details with an in-dialog PDF viewer. */
 export function AnnouncementDialog({
   announcement,
+  updatedAt,
   onOpenChange,
 }: {
   announcement: Announcement | null;
+  /** When it was edited. Only the bell knows this, and only for an alert about an edit. */
+  updatedAt?: string;
   onOpenChange: (open: boolean) => void;
 }) {
   const [viewing, setViewing] = useState(false);
@@ -66,14 +64,22 @@ export function AnnouncementDialog({
           // A long notice scrolls under its title, so the title and the close button always stay on screen.
           <div className="flex max-h-[85dvh] flex-col">
             <div className={cn("shrink-0 bg-linear-to-br px-5 pt-6 pb-5 text-white sm:px-6", p.band)}>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold">
-                <Megaphone className="size-3" /> {p.label}
-              </span>
+              <div className="flex flex-wrap gap-2 pr-8">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold">
+                  <Megaphone className="size-3" /> {p.label}
+                </span>
+                {updatedAt && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                    <PencilLine className="size-3" /> Announcement updated
+                  </span>
+                )}
+              </div>
               <DialogHeader className="mt-3 text-left">
                 <DialogTitle className="text-xl leading-tight wrap-anywhere text-white sm:text-2xl">{a.title}</DialogTitle>
                 <DialogDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-white/80">
                   <span className="inline-flex items-center gap-1"><UserRound className="size-3.5" /> {a.author}</span>
                   <span>Posted {formatDateTime(a.date)}</span>
+                  {updatedAt && <span>Updated {formatDateTime(updatedAt)}</span>}
                 </DialogDescription>
               </DialogHeader>
             </div>

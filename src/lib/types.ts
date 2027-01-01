@@ -231,6 +231,22 @@ export type Announcement = {
 /** The announcement list as the server read it: ready, or the database could not be reached. */
 export type AnnouncementFeed = { status: "ok"; announcements: Announcement[] } | { status: "failed" };
 
+/**
+ * One alert in the bell: a citizen is told about an announcement for an area they follow. Saved in
+ * public.notifications (see src/lib/data/alert-feed.ts).
+ */
+export type AnnouncementAlert = {
+  /** "updated" = the announcement was edited after it was published. */
+  kind: "new" | "updated";
+  /** When this alert was made, exactly as the database wrote it. */
+  at: string;
+  read: boolean;
+  announcement: Announcement;
+};
+
+/** The alerts of one citizen as the server read them, or the database could not be reached. */
+export type AlertFeed = { userId: string } & ({ status: "ok"; alerts: AnnouncementAlert[] } | { status: "failed" });
+
 export type User = {
   id: string;
   name: string;
@@ -240,14 +256,12 @@ export type User = {
   notifications: Notifications;
 };
 
-/** Notification switches. Saved in profiles; nothing is sent yet (FR-15). */
+/** Notification switches, saved in profiles. Emails about announcements are sent; WhatsApp is not built yet (FR-15). */
 export type Notifications = {
   /** Citizens: announcement emails. Admins: an email for each new citizen report. */
   email: boolean;
   /** Citizens only: announcements on WhatsApp. Needs a phone number; removing the phone turns it off. */
   whatsapp: boolean;
-  /** Citizens only: announcements by SMS. Needs a phone number; removing the phone turns it off. */
-  sms: boolean;
   /** Citizens only: alerts for the areas they follow. Only the on/off choice: a location is never saved. */
   smartLocation: boolean;
 };

@@ -19,7 +19,7 @@ function Shell({ action, children }: { action?: React.ReactNode; children: React
           </span>
           <div>
             <h2 className="font-semibold">Your subscribed locations</h2>
-            <p className="text-sm text-slate-500">Alerts when closures change in these areas</p>
+            <p className="text-sm text-slate-500">Alerts for announcements about these areas</p>
           </div>
         </div>
         {action}
@@ -42,7 +42,7 @@ export function Subscriptions() {
     return (
       <Shell>
         <div className={notice}>
-          <p className="text-sm text-slate-600">Sign in to follow areas and get alerts when their closures change.</p>
+          <p className="text-sm text-slate-600">Sign in to follow areas and get alerts for their announcements.</p>
           <Button asChild size="sm" className="rounded-full bg-blue-700 hover:bg-blue-800">
             <Link href="/sign-in">
               <LogIn /> Sign in

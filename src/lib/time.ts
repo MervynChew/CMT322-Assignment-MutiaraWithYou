@@ -1,4 +1,4 @@
-import type { DailyWindow, Roadblock } from "./types";
+import type { Announcement, DailyWindow, Roadblock } from "./types";
 
 // Fixed locale and time zone so the server render and the browser always agree
 // (otherwise dates can differ between them and break hydration).
@@ -22,6 +22,12 @@ export const formatDateTime = (iso: string) => plain(fmtDateTime.format(new Date
 export const formatNumber = (n: number) => n.toLocaleString("en-MY");
 export const formatPeriod = (start: string, end: string) =>
   `${formatShortDate(start)} – ${formatDate(end)}`;
+
+/** The effective period of an announcement in words, or null when it has none. Used on screen and in emails. */
+export function periodText(a: Pick<Announcement, "periodStart" | "periodEnd">): string | null {
+  if (!a.periodStart) return null;
+  return a.periodEnd ? formatPeriod(a.periodStart, a.periodEnd) : `From ${formatDate(a.periodStart)}`;
+}
 
 /**
  * The start of a day in Malaysia, written as an ISO time. The database keeps announcement and

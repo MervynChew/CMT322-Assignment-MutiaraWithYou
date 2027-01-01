@@ -6,8 +6,8 @@ const claims = { sub: id, email: "aisyah@example.com" };
 // created_at as Supabase sends it: a timestamptz with microseconds and a +00:00 offset.
 const joined = "2026-12-21T17:58:36.123456+00:00";
 // The four saved switches, with some changed from the defaults, so the test can see them come through.
-const switchColumns = { notify_email: true, notify_whatsapp: true, notify_sms: false, smart_location: true };
-const switches = { email: true, whatsapp: true, sms: false, smartLocation: true };
+const switchColumns = { notify_email: true, notify_whatsapp: true, smart_location: true };
+const switches = { email: true, whatsapp: true, smartLocation: true };
 // The areas they follow, as Supabase sends them along with the profile row.
 const areaRows = { area_subscriptions: [{ area_id: "jelutong" }, { area_id: "bayan-baru" }] };
 const citizenRow = { full_name: "Aisyah Rahman", phone: "+60 12-345 6789", role: "public", created_at: joined, ...switchColumns, ...areaRows };
@@ -35,7 +35,7 @@ describe("toViewer", () => {
     const oldRow = { full_name: "Aisyah Rahman", phone: "+60 12-345 6789", role: "public", created_at: joined };
     const viewer = toViewer(claims, oldRow);
     expect(viewer.role).toBe("public");
-    expect(viewer).toMatchObject({ notifications: { email: true, whatsapp: false, sms: false, smartLocation: false } });
+    expect(viewer).toMatchObject({ notifications: { email: true, whatsapp: false, smartLocation: false } });
   });
 
   test("a row read without the areas still signs the person in, with no areas followed", () => {
@@ -102,7 +102,7 @@ describe("viewerUsers: who the screen knows", () => {
   test("the list is a copy: changing a switch on the screen never changes the server's answer", () => {
     const [user] = viewerUsers(viewer);
     user.subscriptions.push("gelugor");
-    user.notifications.sms = !user.notifications.sms;
+    user.notifications.whatsapp = !user.notifications.whatsapp;
     expect(viewerUsers(viewer)[0].subscriptions).toEqual(["jelutong", "bayan-baru"]);
     expect(viewerUsers(viewer)[0].notifications).toEqual(switches);
   });

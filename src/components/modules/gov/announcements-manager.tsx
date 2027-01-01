@@ -7,13 +7,13 @@ import { CalendarDays, ChevronRight, CircleDot, Clock3, CloudOff, Eye, FileText,
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AnnouncementDialog, periodText, PRIORITY } from "@/components/shared/announcement-dialog";
+import { AnnouncementDialog, PRIORITY } from "@/components/shared/announcement-dialog";
 import { createAnnouncement, deleteAnnouncement, updateAnnouncement } from "@/lib/actions/announcements";
 import { announcementRows, lifecycle, type AnnouncementFilters, type AnnouncementLife } from "@/lib/announcement-table";
 import { areaText } from "@/lib/areas";
 import { nextSort, pageOf } from "@/lib/table";
 import { cn } from "@/lib/utils";
-import { formatDateTime, relativeTime } from "@/lib/time";
+import { formatDateTime, relativeTime, periodText } from "@/lib/time";
 import type { Announcement, AnnouncementFeed } from "@/lib/types";
 import { announcementFormData } from "@/lib/validation/announcement";
 import { useMinuteNow } from "@/hooks/use-now";
