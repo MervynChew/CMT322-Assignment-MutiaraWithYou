@@ -1,10 +1,12 @@
 "use server";
 
 import { refresh, updateTag } from "next/cache";
+import { after } from "next/server";
 import { reportReviewerProblem } from "@/lib/auth/admin-access";
 import { getAdminCheck } from "@/lib/data/admin";
 import { REPORT_COUNTS_TAG, REPORT_PHOTO_BUCKET, reportCode } from "@/lib/data/report-feed";
 import { getCheckedLogin } from "@/lib/data/viewer";
+import { sendWaitingEmails } from "@/lib/email/send";
 import { STAR_RULE } from "@/lib/report-review";
 import { createClient } from "@/lib/supabase/server";
 import type { ReportAction } from "@/lib/types";
@@ -117,8 +119,13 @@ export async function submitReport(form: FormData): Promise<SubmitReportResult> 
     return { ok: false, message: REPORT_NOT_SAVED };
   }
 
-  // 5. A new report changes the public number. And show the person's newest list now.
-  if (!saved.update) updateTag(REPORT_COUNTS_TAG);
+  // 5. A new report changes the public number, and the admins get an email about it. That is sent after
+  //    this answer, so the citizen does not wait for the mail server. An update does neither.
+  if (!saved.update) {
+    updateTag(REPORT_COUNTS_TAG);
+    after(sendWaitingEmails);
+  }
+  // And show the person's newest list now.
   refresh();
   return { ok: true, id: reportCode(saved.id), update: saved.update };
 }

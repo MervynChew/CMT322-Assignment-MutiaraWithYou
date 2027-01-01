@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { signIn } from "@/lib/actions/auth";
-import { destinationFor } from "@/lib/auth/redirect";
+import { afterPassword } from "@/lib/auth/redirect";
 import { signInSchema } from "@/lib/validation/auth";
 import { FormAlert } from "./form-alert";
 import { authInput, PasswordInput } from "./password-fields";
@@ -38,7 +38,7 @@ export function SignInForm() {
       const result = await signIn({ email, password });
       if (!result.ok) return setError(result.error);
       toast.success(`Welcome back, ${result.name.split(" ")[0]}`);
-      router.replace(destinationFor(result.role, next));
+      router.replace(afterPassword(result.role, next));
     } catch {
       // The request itself failed: no internet, or our server is down.
       setError("We can't reach our server. Check your connection and try again.");

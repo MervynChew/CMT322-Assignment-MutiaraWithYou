@@ -26,6 +26,7 @@ describe("idleSignInPath: where an idle person is sent", () => {
   test("keeps the page they were on, so they come back to it", () => {
     expect(idleSignInPath("/map")).toBe("/sign-in?reason=idle&next=%2Fmap");
     expect(idleSignInPath("/admin/reports")).toBe("/sign-in?reason=idle&next=%2Fadmin%2Freports");
+    expect(idleSignInPath("/admin/reports", "?ticket=RPT-1002")).toBe("/sign-in?reason=idle&next=%2Fadmin%2Freports%3Fticket%3DRPT-1002");
   });
 
   test("never sends them back to the sign-in or sign-up page after signing in", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, LoaderCircle, LogIn, ShieldAlert, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -44,6 +44,8 @@ export function ConsoleLoading() {
  */
 export function AdminRestricted({ citizen }: { citizen: boolean }) {
   const pathname = usePathname();
+  // With its ?ticket=…, so a link in an email still opens that report after signing in.
+  const query = useSearchParams().toString();
   return (
     <main className="relative isolate flex min-h-dvh items-center justify-center px-4 pt-20 pb-24">
       <ConsoleBackdrop />
@@ -59,7 +61,7 @@ export function AdminRestricted({ citizen }: { citizen: boolean }) {
         </p>
         <div className="mt-6 flex flex-col gap-2">
           <Button asChild size="lg" className="h-11 rounded-full bg-blue-700 text-base hover:bg-blue-800">
-            <Link href={`/sign-in?next=${encodeURIComponent(pathname)}`}>
+            <Link href={`/sign-in?next=${encodeURIComponent(query ? `${pathname}?${query}` : pathname)}`}>
               <LogIn /> Sign in as administrator
             </Link>
           </Button>

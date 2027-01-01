@@ -30,7 +30,7 @@ export function ActivityPing() {
       stillHere()
         .then(({ signedOut }) => {
           // A full page load (not router.push) also clears every page Next.js kept in memory.
-          if (signedOut) window.location.replace(idleSignInPath(window.location.pathname));
+          if (signedOut) window.location.replace(idleSignInPath(window.location.pathname, window.location.search));
         })
         .catch(() => {
           // Offline or server down: the next request will tell.

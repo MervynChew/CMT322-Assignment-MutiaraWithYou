@@ -102,7 +102,7 @@ async function checkActivity(request: NextRequest, response: NextResponse, supab
   if (kind === "action") request.headers.set(SESSION_ENDED_HEADER, "idle");
   const ended =
     kind === "page"
-      ? NextResponse.redirect(new URL(idleSignInPath(request.nextUrl.pathname), request.url))
+      ? NextResponse.redirect(new URL(idleSignInPath(request.nextUrl.pathname, request.nextUrl.search), request.url))
       : NextResponse.next({ request });
   for (const name of [...loginCookies, IDLE_COOKIE]) ended.cookies.set(name, "", expiredCookieOptions());
   ended.headers.set("Cache-Control", "private, no-store");

@@ -197,7 +197,6 @@ export function AdminProfile({ twoFactorSince }: { twoFactorSince: string | null
                 </li>
               ))}
             </ul>
-            <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Your choice is saved now. Report emails start when sending is built.</p>
           </Panel>
         </div>
       </div>

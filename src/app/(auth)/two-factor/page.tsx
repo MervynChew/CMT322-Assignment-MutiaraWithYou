@@ -9,10 +9,10 @@ export const instant = false;
 export const metadata: Metadata = { title: "Two-step sign-in" };
 
 /** An admin who signed in with their password types the 6-digit code from their app here. */
-export default function TwoFactorPage() {
+export default function TwoFactorPage({ searchParams }: PageProps<"/two-factor">) {
   return (
     <Suspense fallback={<TwoFactorLoading />}>
-      <TwoFactorGate step="enter-code">
+      <TwoFactorGate step="enter-code" searchParams={searchParams}>
         <TwoFactorForm />
       </TwoFactorGate>
     </Suspense>
