@@ -5,7 +5,6 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { viewerUsers } from "@/lib/auth/viewer";
 import { fitRadius } from "@/lib/blocked-zone";
 import type {
-  ActivityItem,
   ArchivedRoadblock,
   PastRoadblockFeed,
   PendingAnnouncement,
@@ -77,7 +76,6 @@ type State = {
    * Off: only the roadblocks are posted. It goes back on for every new post.
    */
   needsAnnouncement: boolean;
-  activity: ActivityItem[];
   /** Viewer position for nearby alerts (unknown until they share it). */
   position: UserPosition | null;
 };
@@ -157,7 +155,6 @@ export const useStore = create<Store>()(
       ...NO_ARCHIVE,
       reportCounts: null,
       reportCountsReadAt: 0,
-      activity: [],
       pendingChanges: [],
       pendingAnnouncements: [],
       needsAnnouncement: true,
@@ -280,17 +277,11 @@ export const useStore = create<Store>()(
     set((s) => ({ pendingAnnouncements: s.pendingAnnouncements.filter((a) => a.id !== id) })),
 
   markPosted: (changeIds, announcementIds) =>
-    set((s) => {
-      const at = new Date().toISOString();
-      const posted = s.pendingChanges.filter((c) => changeIds.includes(c.id));
-      const log = posted.map((c): ActivityItem => ({ id: uid("ac"), at, kind: "post", text: POST_LOG[c.kind](c.roadblock.road) }));
-      return {
-        pendingChanges: s.pendingChanges.filter((c) => !changeIds.includes(c.id)),
-        pendingAnnouncements: s.pendingAnnouncements.filter((a) => !announcementIds.includes(a.id)),
-        needsAnnouncement: true,
-        activity: [...log.reverse(), ...s.activity],
-      };
-    }),
+    set((s) => ({
+      pendingChanges: s.pendingChanges.filter((c) => !changeIds.includes(c.id)),
+      pendingAnnouncements: s.pendingAnnouncements.filter((a) => !announcementIds.includes(a.id)),
+      needsAnnouncement: true,
+    })),
 
   setPosition: (position) => set({ position }),
     }),
@@ -320,15 +311,6 @@ export const useStore = create<Store>()(
 );
 
 // ---------- Selectors & derived helpers ----------
-
-/** Activity feed wording for each posted roadblock change. */
-const POST_LOG: Record<PendingChange["kind"], (road: string) => string> = {
-  add: (road) => `Added ${road}`,
-  edit: (road) => `Updated ${road}`,
-  remove: (road) => `Removed ${road}`,
-  done: (road) => `Marked ${road} as done`,
-  restore: (road) => `Restored ${road}`,
-};
 
 /** Changes that take a roadblock off the public map (Post asks before posting these). */
 export const takesDown = (c: PendingChange) => c.kind === "remove" || c.kind === "done";

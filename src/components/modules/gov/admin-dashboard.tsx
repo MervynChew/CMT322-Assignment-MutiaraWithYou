@@ -13,6 +13,7 @@ import {
   Table2,
   Tags,
   Timer,
+  TrainFront,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -22,7 +23,7 @@ import { FINISHED_PHASE, phaseText } from "@/lib/roadblock-phases";
 import { closureClock, formatShortDate, isOverdue, relativeTime } from "@/lib/time";
 import { TickingCountdown } from "@/components/shared/countdown";
 import { RoadblocksNotice } from "@/components/shared/roadblocks-notice";
-import type { ActivityItem, FollowersFeed, ReportsFeed } from "@/lib/types";
+import type { ActivityFeed, ActivityItem, FollowersFeed, ReportsFeed } from "@/lib/types";
 import { useMinuteNow } from "@/hooks/use-now";
 import { useReportReview } from "@/hooks/use-report-review";
 import { useStore } from "@/store/useStore";
@@ -32,9 +33,10 @@ import { HBarList, rampBlue } from "./mini-charts";
 
 const DAY = 86_400_000;
 
-const ACTIVITY_STYLE: Record<ActivityItem["kind"], { icon: typeof Activity; cls: string }> = {
-  post: { icon: MapPinned, cls: "bg-blue-100 text-blue-700" },
+const ACTIVITY_STYLE: Record<ActivityItem["subject"], { icon: typeof Activity; cls: string }> = {
+  roadblock: { icon: MapPinned, cls: "bg-blue-100 text-blue-700" },
   announcement: { icon: Megaphone, cls: "bg-indigo-100 text-indigo-700" },
+  station: { icon: TrainFront, cls: "bg-sky-100 text-sky-700" },
 };
 
 function greeting(now: number | null) {
@@ -44,17 +46,19 @@ function greeting(now: number | null) {
 }
 
 /**
- * `feed` is the citizen reports and `followers` is how many people follow each area, both null while
- * the server reads them. `stationProgress` is the station panel. The page reads all three on the
- * server and passes them in.
+ * `feed` is the citizen reports, `followers` is how many people follow each area and `activity` is what
+ * the admins did last, all null while the server reads them. `stationProgress` is the station panel.
+ * The page reads all of them on the server and passes them in.
  */
 export function AdminDashboard({
   feed,
   followers,
+  activity,
   stationProgress,
 }: {
   feed: ReportsFeed | null;
   followers: FollowersFeed | null;
+  activity: ActivityFeed | null;
   stationProgress: React.ReactNode;
 }) {
   const now = useMinuteNow();
@@ -64,7 +68,9 @@ export function AdminDashboard({
   const ready = status === "ok" ? now : null;
   const waiting = status === "failed" ? "Can't be shown right now." : "Loading…";
   const { reports, waiting: reportsWaiting, review } = useReportReview(feed);
-  const activity = useStore((s) => s.activity);
+  /** What the admins did, only while an admin is signed in: Next.js keeps a page in memory after you leave it. */
+  const isAdmin = useStore((s) => s.role === "admin");
+  const done = isAdmin && activity?.status === "ok" ? activity.items : null;
   const pendingCount = useStore((s) => s.pendingChanges.length + s.pendingAnnouncements.length);
 
   const unviewed = reports.filter((r) => !r.viewed).length;
@@ -249,20 +255,22 @@ export function AdminDashboard({
           </Panel>
 
           <Panel title="Recent activity" icon={Activity} bodyClassName="max-h-80 overflow-y-auto">
-            {activity.length === 0 && (
-              <p className="py-6 text-center text-sm text-slate-500">Nothing yet. What you post in this browser tab shows here.</p>
+            {!done?.length && (
+              <p className="py-6 text-center text-sm text-slate-500">
+                {done ? "Nothing yet." : activity?.status === "failed" ? "Can't be shown right now." : "Loading…"}
+              </p>
             )}
             <ul className="space-y-3">
-              {activity.slice(0, 12).map((a) => {
-                const st = ACTIVITY_STYLE[a.kind];
+              {done?.map((a) => {
+                const st = ACTIVITY_STYLE[a.subject];
                 return (
                   <li key={a.id} className="flex items-start gap-3 text-sm">
                     <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full", st.cls)}>
                       <st.icon className="size-3.5" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="leading-snug">{a.text}</p>
-                      <p className="text-xs text-slate-400">{now ? relativeTime(a.at, now) : formatShortDate(a.at)}</p>
+                      <p className="leading-snug wrap-anywhere">{a.text}</p>
+                      <p className="text-xs wrap-anywhere text-slate-400">{a.adminName} · {now ? relativeTime(a.at, now) : formatShortDate(a.at)}</p>
                     </div>
                   </li>
                 );
