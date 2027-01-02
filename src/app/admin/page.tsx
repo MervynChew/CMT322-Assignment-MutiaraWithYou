@@ -4,6 +4,7 @@ import { RoadblocksSync } from "@/components/layout/roadblocks-sync";
 import { AdminOnly } from "@/components/modules/gov/admin-only";
 import { AdminDashboard } from "@/components/modules/gov/admin-dashboard";
 import { StationProgressPanel } from "@/components/modules/gov/station-progress-panel";
+import { getActivity } from "@/lib/data/activity-log";
 import { getFollowers } from "@/lib/data/followers";
 import { getAdminReports } from "@/lib/data/reports";
 import { getStations } from "@/lib/data/stations";
@@ -24,18 +25,18 @@ const stationProgress = (
   </Suspense>
 );
 
-/** The dashboard with the citizen reports and the follower numbers, read on the server. Both data functions check the admin again. */
+/** The dashboard with the citizen reports, the follower numbers and the recent activity, read on the server. Each data function checks the admin again. */
 async function Dashboard() {
-  const [feed, followers] = await Promise.all([getAdminReports(), getFollowers()]);
-  return <AdminDashboard feed={feed} followers={followers} stationProgress={stationProgress} />;
+  const [feed, followers, activity] = await Promise.all([getAdminReports(), getFollowers(), getActivity()]);
+  return <AdminDashboard feed={feed} followers={followers} activity={activity} stationProgress={stationProgress} />;
 }
 
 export default function AdminDashboardPage() {
   return (
     <AdminOnly>
       <RoadblocksSync />
-      {/* While the reports and the numbers load, everything else already shows. */}
-      <Suspense fallback={<AdminDashboard feed={null} followers={null} stationProgress={stationProgress} />}>
+      {/* While these load, everything else already shows. */}
+      <Suspense fallback={<AdminDashboard feed={null} followers={null} activity={null} stationProgress={stationProgress} />}>
         <Dashboard />
       </Suspense>
     </AdminOnly>

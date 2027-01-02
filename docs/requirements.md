@@ -40,6 +40,8 @@ UC-22 also lets a citizen update their own report. UC-06 is the admin analytics 
 
 **Follower numbers** (part of UC-06). Real (2 Jan 2027), not on the live site yet. The admin dashboard shows how many people get alerts about each area, and how many people that is in total, in the card "Active subscriptions by location", its window, and the "Area hotspots" table. A person who follows several areas counts once in the total. Only citizens with smart location on count, because only they get alerts. The numbers come from the database function `follower_counts` (migration `create_follower_counts`), read for each visit by `getFollowers` in `src/lib/data/followers.ts`. It gives only numbers, never who follows an area, and only to an admin who passed two-step sign-in; the database checks this again. If the numbers cannot be read, the dashboard shows "–" and a message. The made-up numbers are deleted. Checked (2 Jan 2027): `supabase/tests/follower_counts.sql` (11 checks as guest, citizen, admin without the code and admin with the code, on a local test Postgres and on the live database), the built app in a real browser with a local test copy of Supabase, also at phone size, and our own dashboard with the live database.
 
+**Recent activity** (part of UC-06). Real (2 Jan 2027), not on the live site yet. The admin dashboard shows the newest 12 things that the admins did, each with the admin's name and the time. All admins see the same list, and it stays after a refresh. It has: a roadblock added, edited, marked as done, removed or restored; an announcement published, edited or deleted; the stage of a station changed or cleared. Saving an announcement or a station without a change gives no line, and a post that fails gives no line. The database writes the lines by itself into `activity_log` (triggers in the migration `create_activity_log`), so the app cannot forget one, and nobody can add, change or delete a line through the website. Only an admin who passed two-step sign-in can read them: `getActivity` in `src/lib/data/activity-log.ts` checks this for each visit, and Row Level Security checks it again. The account id of the admin cannot be read. When an admin's account is deleted, the lines stay, with the name. If the list cannot be read, the dashboard says so. The migration filled the list once with what the database already knew: when each announcement was published, and when each roadblock was added or taken off the map. Older edits, deletions and station changes were never written down, so they are missing. Report reviews are not in the list: each report has its own log (FR-04). Checked (2 Jan 2027): `supabase/tests/activity_log.sql` (10 groups of checks as guest, citizen, admin without the code and two admins with the code, on a local test Postgres and on the live database), and the built app in a real browser with two admins and a local test copy of Supabase, also at phone size. Still to do: look at it on our own dashboard with the live database.
+
 ## Quality requirements
 
 | ID | Target |
@@ -72,6 +74,7 @@ UC-22 also lets a citizen update their own report. UC-06 is the admin analytics 
 | `roadblock_report_counts` | How many reports each roadblock has: the only part of the reports that is public | roadblock |
 | `report_images` | Up to 4 photos of each report text: their order, and the place of the file in the private bucket `report-photos` | report entry |
 | `report_logs` | Which admin marked a report viewed or pending, or starred it, and when. Only admins can read it | report, admin |
+| `activity_log` | What each admin did with a roadblock, an announcement or a station, and when, with a copy of the road, title or station name and of the admin's name. Only admins can read it | admin |
 | `notifications` | Which citizen is told about which announcement: new or updated, when, and when it was read (empty = not read) | citizen, announcement |
 | `private.alert_emails` | Emails still to send: new or updated, when it was taken, and how many tries. A sent one is deleted | citizen, announcement |
 | `private.report_emails` | Emails still to send to admins about new reports: when it was taken, and how many tries. A sent one is deleted | admin, report |
@@ -106,7 +109,6 @@ The rubric is written for an event management app. **Ask the lecturer before bui
 
 ## Things on screen that are not true yet
 
-- "Recent activity" on the dashboard shows only what this browser tab posted, so it is empty after a refresh. Report reviews are not in it: each report has its own log (FR-04).
 - Suggested routes are drawn curves, not real roads (FR-11).
 
 Fixed during the login work (Dec 2026): the admin profile shows the real 2FA status from Supabase, "Forgot password" says it is coming soon instead of pretending to send an email, and the demo account buttons with the password `Demo@2026` are removed.

@@ -299,9 +299,14 @@ export type PendingChange =
  */
 export type PendingAnnouncement = Omit<Announcement, "date" | "author"> & { pdfFile?: File };
 
+/** One line of "Recent activity" on the admin dashboard: what an admin did, who it was, and when. */
 export type ActivityItem = {
-  id: string;
-  at: string; // ISO
-  kind: "post" | "announcement";
+  id: number;
+  subject: "roadblock" | "announcement" | "station";
   text: string;
+  adminName: string;
+  at: string; // ISO
 };
+
+/** What the dashboard gets from the server. "failed" = the database did not answer. */
+export type ActivityFeed = { status: "ok"; items: ActivityItem[] } | { status: "failed" };

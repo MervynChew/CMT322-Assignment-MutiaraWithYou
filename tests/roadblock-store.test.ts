@@ -188,11 +188,14 @@ describe("past roadblocks: only for admins", () => {
 });
 
 describe("no sample data is left", () => {
-  test("a fresh screen has no roadblocks, people or activity", () => {
+  test("a fresh screen has no roadblocks or people", () => {
     expect(first.roadblocks).toEqual([]);
     expect(first.archive).toEqual([]);
     expect(first.users).toEqual([]);
-    expect(first.activity).toEqual([]);
+  });
+
+  test("the store keeps no list of recent activity of its own: the real one comes from the database", () => {
+    expect(first).not.toHaveProperty("activity");
   });
 
   test("the store never holds citizen reports: they have names and emails, and come from the server for each visit", () => {
